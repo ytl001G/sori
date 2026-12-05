@@ -29,7 +29,7 @@ fn read_clip(src: &Sources, c: &Value) -> Result<Clip> {
         start: start as u64,
         offset: offset as u64,
         length,
-        src: s.clone(),
+        src: s.clone(), // the clip shares the source: one more handle (a count), no samples copied
         gain: js::num(c.get("gain"), 0.0, 4.0, 1.0),
         fade_in,
         fade_out: fade("fadeOut").min(length - fade_in),
@@ -39,7 +39,7 @@ fn read_clip(src: &Sources, c: &Value) -> Result<Clip> {
 }
 
 /// a saved track or take; its clips are checked against their sources
-fn read_track(src: &Sources, t: &Value) -> Result<Track> {
+fn read_track(src: &Sources, t: &mut Value) -> Result<Track> {
     let clips = match t.get("clips") {
         _ if !t.is_object() => return Err(fail("트랙 정보가 손상됐어요")),
         None | Some(Value::Null) => vec![],
@@ -48,14 +48,15 @@ fn read_track(src: &Sources, t: &Value) -> Result<Track> {
     };
     let color = t.get("color").and_then(Value::as_str);
     let hex = |s: &&str| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    let color = color.filter(hex).map(str::to_owned);
     Ok(Track {
         name: js::string(t.get("name"), "트랙"),
-        color: color.filter(hex).map(str::to_owned),
+        color,
         gain: js::num(t.get("gain"), 0.0, 2.0, 1.0),
         pan: js::num(t.get("pan"), -1.0, 1.0, 0.0),
         mute: js::truthy(t.get("mute")),
         solo: js::truthy(t.get("solo")),
-        fx: t.get("fx").cloned(),
+        fx: t.get_mut("fx").map(Value::take), // moved out of the file's JSON, which is dropped after the load
         clips,
     })
 }
@@ -73,15 +74,15 @@ fn read_markers(ms: Option<&Value>) -> Vec<Marker> {
     out
 }
 
-fn read_line(src: &Sources, l: &Value) -> Result<Line> {
-    let takes = match l.get("takes") {
-        Some(Value::Array(ts)) => ts.iter().map(|t| read_track(src, t)).collect::<Result<Vec<_>>>()?,
+fn read_line(src: &Sources, l: &mut Value) -> Result<Line> {
+    let takes = match l.get_mut("takes") {
+        Some(Value::Array(ts)) => ts.iter_mut().map(|t| read_track(src, t)).collect::<Result<Vec<_>>>()?,
         _ => vec![],
     };
     let star = js::int(l.get("star")).filter(|&i| i >= 0 && (i as usize) < takes.len());
     Ok(Line {
         char: js::string(l.get("char"), ""),
-        num: l.get("num").cloned().unwrap_or(Value::Null),
+        num: l.get_mut("num").map_or(Value::Null, Value::take),
         text: js::string(l.get("text"), ""),
         memo: js::string(l.get("memo"), ""),
         state: (l.get("state").and_then(Value::as_str) == Some("redo")).then(|| "redo".into()),
@@ -91,18 +92,18 @@ fn read_line(src: &Sources, l: &Value) -> Result<Line> {
 }
 
 /// v3+: the lines with their takes (entries that are not objects are dropped, as the JS loader does)
-fn read_script(src: &Sources, ms: &Value) -> Result<Script> {
-    let rows = ms["lines"].as_array().expect("checked by the caller");
-    let lines: Vec<Line> =
-        rows.iter().filter(|l| l.is_object() || l.is_array()).map(|l| read_line(src, l)).collect::<Result<_>>()?;
+fn read_script(src: &Sources, ms: &mut Value) -> Result<Script> {
+    let rows = ms.get_mut("lines").and_then(Value::as_array_mut).ok_or_else(|| fail(DAMAGED_FILE))?;
+    let rows = rows.iter_mut().filter(|l| l.is_object() || l.is_array());
+    let lines: Vec<Line> = rows.map(|l| read_line(src, l)).collect::<Result<_>>()?;
     let line = js::int(ms.get("line")).filter(|&i| i >= 0 && (i as usize) < lines.len());
-    Ok(Script { line: line.unwrap_or(0) as usize, chars: ms.get("chars").cloned(), lines })
+    Ok(Script { line: line.unwrap_or(0) as usize, chars: ms.get_mut("chars").map(Value::take), lines })
 }
 
 /// `char-005`: a line's name as the app shows it (script.js lineName)
 fn line_name(l: &Line) -> String {
     let num = match &l.num {
-        Value::String(s) => s.clone(),
+        Value::String(s) => s.to_owned(),
         n => format!("{:0>3}", js::string(Some(n), "")),
     };
     format!("{}-{num}", l.char)
@@ -113,6 +114,7 @@ fn damaged_labels(tracks: &[Track], script: Option<&Script>, src: &Sources) -> V
     let bad = |t: &&Track| t.clips.iter().any(|c| src.damaged.contains(c.src.id()));
     match script {
         _ if src.damaged.is_empty() => vec![],
+        // a copy: the list of names stands beside the tracks in the project, and each track keeps its own
         None => tracks.iter().filter(bad).map(|t| t.name.clone()).collect(),
         Some(s) => {
             let takes = |l: &Line| l.takes.iter().filter(bad).map(|t| format!("{} {}", line_name(l), t.name)).collect();
@@ -123,23 +125,24 @@ fn damaged_labels(tracks: &[Track], script: Option<&Script>, src: &Sources) -> V
 
 /// A .vproj's bytes to a project; `pool` gives a backup's sound (자동 백업).
 pub fn load(bytes: &[u8], pool: Option<Pool>) -> Result<Project> {
+    // a copy: the sources keep ranges of the file's bytes, which a borrowed slice cannot give them (load_owned: none)
     load_owned(bytes.to_vec(), pool)
 }
 
 /// load, keeping the file's bytes: the sources' blobs are ranges of them (not copied out)
 pub fn load_owned(bytes: Vec<u8>, pool: Option<Pool>) -> Result<Project> {
     let file = std::sync::Arc::new(bytes);
-    let h = read_head(&file)?;
+    let mut h = read_head(&file)?;
     let src = read_sources(&file, &h, pool)?;
-    let m = &h.meta;
-    let tracks = m["tracks"].as_array().expect("checked by read_head");
-    let tracks: Vec<Track> = tracks.iter().map(|t| read_track(&src, t)).collect::<Result<_>>()?;
-    let ms = m.get("script").filter(|s| h.ver >= 3 && s.get("lines").is_some_and(Value::is_array));
+    let (ver, m) = (h.ver, &mut h.meta);
+    let tracks = m.get_mut("tracks").and_then(Value::as_array_mut).ok_or_else(|| fail(DAMAGED_FILE))?;
+    let tracks: Vec<Track> = tracks.iter_mut().map(|t| read_track(&src, t)).collect::<Result<_>>()?;
+    let ms = m.get_mut("script").filter(|s| ver >= 3 && s.get("lines").is_some_and(Value::is_array));
     let script = ms.map(|s| read_script(&src, s)).transpose()?;
     let beats = js::int(m.get("beats")).filter(|b| (1..=12).contains(b));
     Ok(Project {
         sample_rate: js::int(m.get("sampleRate")).ok_or_else(|| fail(DAMAGED_FILE))? as u32,
-        master: m.get("master").cloned(),
+        master: m.get_mut("master").map(Value::take),
         bpm: js::num(m.get("bpm"), 20.0, 300.0, 120.0),
         beats: beats.unwrap_or(4) as u32,
         grid: if m.get("grid").and_then(Value::as_str) == Some("beats") { "beats" } else { "time" }.into(),

@@ -388,6 +388,23 @@ Every value is validated on load (`validate`); bad values fall back to defaults.
    An edge with its own fade keeps it (the other side of that join fades over EDGE). `silence` (engine: playback and
    export): an edge against silence fades over 2 * EDGE; edits leave it out, or every effect would bake it in again.
 
+## Rust code rules (src-tauri)
+No `unwrap()` / `expect()`, no `unsafe`, no `.clone()`. A panic loses unsaved work (the shell) or stops the worker
+(WebAssembly); `unsafe` turns off the checks that keep sound data from being silently overwritten; a clone of
+sound can cost a gigabyte. So errors go up with `?` or a `match`, and data is borrowed or moved. Tests return a
+`Result` too. Clippy denies `unwrap_used` and `expect_used` in the whole workspace; sori-core and sori-cli have
+`#![forbid(unsafe_code)]`. What stays has a comment at the site saying why. These are the only kinds:
+
+| Kind | Where | Why it stays |
+|---|---|---|
+| `unsafe` C exports | wasm/src/*.rs (`*_run`, `*_new`, `*_push`, `*_end`, `free`, `sha1_*`) | JS passes addresses in the module's memory and handles from earlier calls; Rust cannot check them. Each export turns them into slices once at its top (its `# Safety` says what wasm.js promises); the loops are safe code. bindgen would avoid it only by copying every step |
+| `unsafe` allocator | wasm/src/lib.rs `alloc` | a block handed to JS has no owner on the Rust side; only the raw allocator gives one. 0 when there is no memory (wasm.js throws) |
+| `unsafe` imports | wasm/src/de.rs `log10`, `pow` | JS's own Math (its bits); Rust cannot check another module's function. Numbers only, no memory |
+| `unsafe` WebView2 / Win32 | src/shared.rs, src/webview.rs | COM and Win32 calls have no safe form in the windows crate (shared buffers, permissions, crash events, capture, virtual desktop, window styles). The shared-buffer slice is WebView2 memory, mapped until the write ends |
+| `unsafe` FlushFileBuffers | src/live.rs | the client must read the reply before the pipe closes; tokio's pipe has no safe flush, and the clients wait for the server to close, so waiting for them first is no way out |
+| shared handle (`Arc`, `AppHandle`, COM reference) | core vproj (clip sources, file bytes), src/*.rs (tasks, event handlers), capture stream | one more count on the same thing, nothing copied: a task or handler that outlives the call needs its own |
+| real copy | cli: split clip, duplicate track, effect settings and character names in an answer; core: damaged source ids, track names in the damaged list, `load` of borrowed bytes; wasm: FFT table and window per handle; shell: smoke folder path for the exit thread | the result is a second thing of its own (two clips, a new track, a new JSON object), or it must outlive what it came from |
+
 ## Edit semantics (edit.js)
 - `splitAt(clips, f)`: every clip strictly containing `f` becomes two clips. The left piece keeps the
   fade-in, the right piece keeps the fade-out (each clamped to its length).

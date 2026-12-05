@@ -6,6 +6,9 @@ license = "MIT"
 description = "The JS core's Rust kernels as a WebAssembly module (src/core/wasm.js): SHA-1 and the sound loops"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 crate-type = ["cdylib"]
 

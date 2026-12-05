@@ -13,12 +13,11 @@ pub fn sort_clips(clips: Vec<Clip>, at: usize) -> (Vec<Clip>, usize) {
 }
 
 /// DAW rule: the left part keeps the fade-in, the right part keeps the fade-out (each with its shape only)
-fn split_clip(c: &Clip, f: u64) -> Vec<Clip> {
-    if f <= c.start || f >= clip_end(c) {
-        return vec![c.clone()];
+fn split_clip(c: Clip, f: u64) -> Vec<Clip> {
+    if f <= c.start || f >= clip_end(&c) {
+        return vec![c];
     }
     let k = f - c.start;
-    let left = Clip { length: k, fade_in: c.fade_in.min(k), fade_out: 0, fade_out_shape: None, ..c.clone() };
     let right = Clip {
         start: f,
         offset: c.offset + k,
@@ -26,13 +25,14 @@ fn split_clip(c: &Clip, f: u64) -> Vec<Clip> {
         fade_in: 0,
         fade_out: c.fade_out.min(c.length - k),
         fade_in_shape: None,
-        ..c.clone()
+        ..c.clone() // two clips from one: the second needs its own name and source handle
     };
+    let left = Clip { length: k, fade_in: c.fade_in.min(k), fade_out: 0, fade_out_shape: None, ..c };
     vec![left, right]
 }
 
-pub fn split_at(clips: &[Clip], f: u64) -> Vec<Clip> {
-    clips.iter().flat_map(|c| split_clip(c, f)).collect()
+pub fn split_at(clips: Vec<Clip>, f: u64) -> Vec<Clip> {
+    clips.into_iter().flat_map(|c| split_clip(c, f)).collect()
 }
 fn inside(c: &Clip, a: u64, b: u64) -> bool {
     c.start >= a && clip_end(c) <= b
@@ -43,28 +43,28 @@ fn shift_from(clips: Vec<Clip>, f: u64, d: i64) -> Vec<Clip> {
     clips.into_iter().map(move_).collect()
 }
 
-pub fn ripple_delete(clips: &[Clip], a: u64, b: u64) -> Vec<Clip> {
-    let s = split_at(&split_at(clips, a), b).into_iter().filter(|c| !inside(c, a, b)).collect();
+pub fn ripple_delete(clips: Vec<Clip>, a: u64, b: u64) -> Vec<Clip> {
+    let s = split_at(split_at(clips, a), b).into_iter().filter(|c| !inside(c, a, b)).collect();
     shift_from(s, b, a as i64 - b as i64)
 }
-pub fn insert_gap(clips: &[Clip], f: u64, len: u64) -> Vec<Clip> {
+pub fn insert_gap(clips: Vec<Clip>, f: u64, len: u64) -> Vec<Clip> {
     shift_from(split_at(clips, f), f, len as i64)
 }
-pub fn keep_range(clips: &[Clip], a: u64, b: u64) -> Vec<Clip> {
-    split_at(&split_at(clips, a), b).into_iter().filter(|c| inside(c, a, b)).collect()
+pub fn keep_range(clips: Vec<Clip>, a: u64, b: u64) -> Vec<Clip> {
+    split_at(split_at(clips, a), b).into_iter().filter(|c| inside(c, a, b)).collect()
 }
 
 /// move a clip edge to timeline frame f, within its source
-pub fn trim_clip(c: &Clip, left: bool, f: u64) -> Clip {
-    let (start, end, offset) = (c.start as i64, clip_end(c) as i64, c.offset as i64);
+pub fn trim_clip(c: Clip, left: bool, f: u64) -> Clip {
+    let (start, end, offset) = (c.start as i64, clip_end(&c) as i64, c.offset as i64);
     let f = f as i64;
     if left {
         let ns = (start - offset).max(f.min(end - 1)).max(0);
-        let n = Clip { start: ns as u64, offset: (offset + ns - start) as u64, length: (end - ns) as u64, ..c.clone() };
+        let n = Clip { start: ns as u64, offset: (offset + ns - start) as u64, length: (end - ns) as u64, ..c };
         return clamp_fades(n);
     }
     let ne = (start + c.src.frames() as i64 - offset).min(f.max(start + 1));
-    clamp_fades(Clip { length: (ne - start) as u64, ..c.clone() })
+    clamp_fades(Clip { length: (ne - start) as u64, ..c })
 }
 
 /// fades stay inside the clip and never cross each other; linear (or unknown) shapes are dropped

@@ -126,10 +126,18 @@ pub fn num(c: &Ctx, k: &str) -> Option<f64> {
         _ => None,
     }
 }
-pub fn text(c: &Ctx, k: &str) -> Option<String> {
-    match c.o.get(k) {
-        Some(Val::Str(s)) => Some(s.clone()),
-        _ => None,
+/// a number the command's flag table requires (the parser refuses the command without it)
+pub fn need(c: &Ctx, k: &str) -> Result<f64, Fail> {
+    num(c, k).ok_or_else(|| crate::args::bad(format!("--{k} is required")))
+}
+/// a text flag's value, taken out of the flags (a command reads each of its flags once)
+pub fn text(c: &mut Ctx, k: &str) -> Option<String> {
+    match c.o.remove(k)? {
+        Val::Str(s) => Some(s),
+        other => {
+            c.o.insert(k.into(), other);
+            None
+        }
     }
 }
 pub fn flag(c: &Ctx, k: &str) -> Option<bool> {
@@ -177,24 +185,25 @@ mod tests {
 
     /// a file written by someone else since load is not overwritten; an untouched one saves
     #[test]
-    fn save_refuses_a_file_changed_since_load() {
+    fn save_refuses_a_file_changed_since_load() -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!("sori-cli-stamp-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&dir)?;
         let file = dir.join("p.vproj");
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/gen/project.vproj");
-        std::fs::copy(&fixture, &file).unwrap();
+        std::fs::copy(&fixture, &file)?;
         let ctx = || {
-            let (p, made, stamp) = load(&file).unwrap();
-            Ctx { p, o: HashMap::new(), file: file.clone(), made, stamp: Some(stamp) }
+            let (p, made, stamp) = load(&file).map_err(|e| e.message)?;
+            Ok::<Ctx, String>(Ctx { p, o: HashMap::new(), file: dir.join("p.vproj"), made, stamp: Some(stamp) })
         };
-        let c = ctx();
-        let mut other = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
-        std::io::Write::write_all(&mut other, b"x").unwrap();
+        let c = ctx()?;
+        let mut other = std::fs::OpenOptions::new().append(true).open(&file)?;
+        std::io::Write::write_all(&mut other, b"x")?;
         drop(other);
-        let before = std::fs::read(&file).unwrap();
-        assert_eq!(save(&c).unwrap_err().code, "CHANGED");
-        assert!(std::fs::read(&file).unwrap() == before, "the changed file was written");
-        std::fs::copy(&fixture, &file).unwrap();
-        save(&ctx()).unwrap();
+        let before = std::fs::read(&file)?;
+        assert!(save(&c).is_err_and(|e| e.code == "CHANGED"));
+        assert!(std::fs::read(&file)? == before, "the changed file was written");
+        std::fs::copy(&fixture, &file)?;
+        save(&ctx()?).map_err(|e| e.message)?;
+        Ok(())
     }
 }

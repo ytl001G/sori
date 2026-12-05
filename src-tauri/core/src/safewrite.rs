@@ -57,15 +57,15 @@ pub fn write_atomic_with(file: &Path, fill: impl FnOnce(&mut fs::File) -> io::Re
 #[cfg(test)]
 mod tests {
     #[test]
-    fn writes_and_replaces_without_leaving_temps() {
+    fn writes_and_replaces_without_leaving_temps() -> std::io::Result<()> {
         let dir = std::env::temp_dir().join(format!("sori-core-safewrite-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&dir)?;
         let f = dir.join("a.vproj");
-        super::write_atomic(&f, b"one").unwrap();
-        super::write_atomic(&f, b"two").unwrap();
-        assert_eq!(std::fs::read(&f).unwrap(), b"two");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp left");
+        super::write_atomic(&f, b"one")?;
+        super::write_atomic(&f, b"two")?;
+        assert_eq!(std::fs::read(&f)?, b"two");
+        assert_eq!(std::fs::read_dir(&dir)?.count(), 1, "no temp left");
         assert!(super::write_atomic(&dir.join("no/such/dir.vproj"), b"x").is_err());
-        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&dir)
     }
 }

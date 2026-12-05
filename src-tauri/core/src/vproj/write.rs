@@ -68,7 +68,7 @@ fn write_to(p: &Project, pool: bool, sources: Vec<SourceOut>, blobs: &[&Packed],
         pool: pool.then_some(true),
         sources,
     };
-    let json = js::stringify(&head);
+    let json = js::stringify(&head)?;
     let pad = (12 + json.len()).div_ceil(4) * 4 - 12 - json.len();
     let mut top = Vec::with_capacity(12 + json.len() + pad);
     top.extend_from_slice(MAGIC);
@@ -101,18 +101,18 @@ pub fn write_project(p: &Project, w: &mut impl Write) -> io::Result<()> {
 }
 
 /// The project as .vproj bytes.
-pub fn save_project(p: &Project) -> Vec<u8> {
+pub fn save_project(p: &Project) -> crate::Result<Vec<u8>> {
     let mut out = Vec::new();
-    write_project(p, &mut out).expect("a Vec takes every write");
-    out
+    write_project(p, &mut out)?;
+    Ok(out)
 }
 
 /// 자동 백업: the project without its sound (each source names its blob by sha1), and the blobs for the pool.
-pub fn save_thin(p: &Project) -> (Vec<u8>, Vec<&Packed>) {
+pub fn save_thin(p: &Project) -> crate::Result<(Vec<u8>, Vec<&Packed>)> {
     let list = sources_of(p);
     let blobs: Vec<&Packed> = list.iter().map(|s| s.packed()).collect();
     let entries = list.iter().zip(&blobs).map(|(s, e)| entry(s, e, None)).collect();
     let mut out = Vec::new();
-    write_to(p, true, entries, &[], &mut out).expect("a Vec takes every write");
-    (out, blobs)
+    write_to(p, true, entries, &[], &mut out)?;
+    Ok((out, blobs))
 }

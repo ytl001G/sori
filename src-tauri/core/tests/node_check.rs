@@ -19,31 +19,32 @@ fn same_in_js(want: &Path, got: &Path, pool: Option<&Path>) -> std::io::Result<b
 }
 
 #[test]
-fn js_opens_rust_files_to_the_same_project() {
+fn js_opens_rust_files_to_the_same_project() -> Res {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("node-check");
     let pool_dir = dir.join("pool");
-    std::fs::create_dir_all(&pool_dir).unwrap();
+    std::fs::create_dir_all(&pool_dir)?;
     let mut files = vec![];
     // sound packed here, under the file's ids (the JS bytes) and under new ids (other bytes, the same project)
     let cases = [("project", "project", ""), ("script", "script", ""), ("legacy-v3", "script", "")];
     let renamed = [("project", "project", "rust-"), ("script", "script", "rust-")];
     for (src, want, prefix) in cases.into_iter().chain(renamed) {
-        let p = repacked(&vproj::load(&bytes(&format!("{src}.vproj")), None).unwrap(), prefix);
+        let p = repacked(&vproj::load(&bytes(&format!("{src}.vproj"))?, None)?, prefix);
         let got = dir.join(format!("{prefix}{src}.vproj"));
-        vproj::save(&got, &p).unwrap();
+        vproj::save(&got, &p)?;
         files.push((gen().join(format!("{want}.vproj")), got, None));
     }
-    let p = repacked(&vproj::load(&bytes("thin.vproj"), Some(&pool)).unwrap(), "rust-");
-    let (thin, blobs) = vproj::save_thin(&p);
+    let p = repacked(&vproj::load(&bytes("thin.vproj")?, Some(&pool))?, "rust-");
+    let (thin, blobs) = vproj::save_thin(&p)?;
     for b in blobs {
-        safewrite::write_atomic(&pool_dir.join(&b.hash), &b.blob).unwrap();
+        safewrite::write_atomic(&pool_dir.join(&b.hash), &b.blob)?;
     }
-    safewrite::write_atomic(&dir.join("thin.vproj"), &thin).unwrap();
-    files.push((gen().join("script.vproj"), dir.join("thin.vproj"), Some(pool_dir.clone())));
+    safewrite::write_atomic(&dir.join("thin.vproj"), &thin)?;
+    files.push((gen().join("script.vproj"), dir.join("thin.vproj"), Some(pool_dir)));
     for (want, got, pool) in &files {
-        if !same_in_js(want, got, pool.as_deref()).unwrap() {
+        if !same_in_js(want, got, pool.as_deref())? {
             println!("note: node not found, the JS side of the parity check was skipped");
-            return;
+            return Ok(());
         }
     }
+    Ok(())
 }

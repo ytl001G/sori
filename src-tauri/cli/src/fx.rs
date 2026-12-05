@@ -121,9 +121,9 @@ fn presets(kind: &str) -> &'static [Preset] {
 
 /// a preset's value of a field: what it lists, else the default (presets sound the same whatever was set before)
 pub fn preset_value(kind: &str, name: &str, key: &str) -> f64 {
-    let p = presets(kind).iter().find(|p| p.0 == name).expect("a built-in preset");
-    let field = fields(kind).iter().find(|x| x.0 == key).expect("a field of the effect");
-    p.1.iter().find(|(k, _)| *k == key).map_or(field.3, |(_, v)| *v)
+    let listed = presets(kind).iter().find(|p| p.0 == name).and_then(|p| p.1.iter().find(|(k, _)| *k == key));
+    let default = || fields(kind).iter().find(|x| x.0 == key).map_or(f64::NAN, |x| x.3);
+    listed.map_or_else(default, |(_, v)| *v)
 }
 
 /// one effect's settings: { on, ...params } with every param present and inside its range (clampFx)
@@ -149,14 +149,15 @@ pub fn clamp_master(m: Option<&Value>) -> Value {
 /// name of the preset whose values all match, or null
 fn match_preset(kind: &str, v: &Value) -> Value {
     let val = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN);
-    let keys = fields(kind).iter().filter(|x| !x.4);
-    let same = |p: &&Preset| keys.clone().all(|x| (val(x.0) - preset_value(kind, p.0, x.0)).abs() < 1e-9);
+    let keys = || fields(kind).iter().filter(|x| !x.4);
+    let same = |p: &&Preset| keys().all(|x| (val(x.0) - preset_value(kind, p.0, x.0)).abs() < 1e-9);
     presets(kind).iter().find(same).map_or(Value::Null, |p| p.0.into())
 }
 
 /// an effect chain as sori info shows it: each effect's settings and its preset
 pub fn chain_info(kinds: &[&str], c: &Value) -> Value {
     let one = |k: &str| {
+        // a copy: the answer is a new JSON object beside the project's own settings, which stay as they are
         let mut v = c[k].as_object().cloned().unwrap_or_default();
         v.insert("preset".into(), match_preset(k, &c[k]));
         Value::Object(v)

@@ -31,7 +31,7 @@ pub fn js_number(t: &str) -> f64 {
         let ds = &t[2..];
         let ok = !ds.is_empty() && ds.chars().all(|c| c.is_digit(radix));
         return if ok {
-            ds.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap()))
+            ds.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0)))
         } else {
             f64::NAN
         };
@@ -112,6 +112,9 @@ mod tests {
         assert_eq!(near("expor", &["export", "info"]), Some("export"));
         assert_eq!(near("zzzz", &["export"]), None);
         let o = js_object(vec![("b".into(), 1.into()), ("10".into(), 2.into()), ("2".into(), 3.into())]);
-        assert_eq!(o.as_object().unwrap().keys().collect::<Vec<_>>(), ["2", "10", "b"]);
+        assert_eq!(
+            o.as_object().map(|o| o.keys().collect::<Vec<_>>()),
+            Some(vec![&"2".to_owned(), &"10".into(), &"b".into()])
+        );
     }
 }

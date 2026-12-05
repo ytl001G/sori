@@ -1,7 +1,6 @@
 //! fft.js 4.0.4 (Fedor Indutny, MIT; licenses/fft.js-MIT.txt) step for step: radix-4 over interleaved complex
 //! doubles, the same operations in the same order, so a transform gives the bits the JS library gave (the noise
-//! reduction's result must not change). The trig table comes from JS (Math.cos / Math.sin are V8's). The loops index
-//! without bounds checks (a quarter of the noise reduction's time): the two public transforms check the lengths.
+//! reduction's result must not change). The trig table comes from JS (Math.cos / Math.sin are V8's).
 pub struct Fft {
     size: usize,
     csize: usize,
@@ -46,71 +45,54 @@ impl Fft {
 
     pub fn inverse(&self, out: &mut [f64], data: &[f64]) {
         assert!(out.len() == self.csize && data.len() == self.csize);
-        // safety: every index is under csize, the table's under 2 size (fft.js's own index ranges)
-        unsafe { self.transform4(out, data, -1.0) };
+        self.transform4(out, data, -1.0);
         let n = self.size as f64;
         for v in out.iter_mut() {
             *v /= n;
         }
     }
 
-    unsafe fn transform4(&self, out: &mut [f64], data: &[f64], inv: f64) {
+    fn transform4(&self, out: &mut [f64], data: &[f64], inv: f64) {
         let size = self.csize;
         let mut step = 1usize << self.width;
         let mut len = (size / step) << 1;
-        for (t, off) in (0..size).step_by(len).enumerate() {
+        for (o, &off) in out.chunks_exact_mut(len).zip(&self.bitrev) {
             if len == 4 {
-                single2(out, data, off, self.bitrev[t], step);
+                single2(o, data, off, step);
             } else {
-                single4(out, data, off, self.bitrev[t], step, inv);
+                single4(o, data, off, step, inv);
             }
         }
-        let table = &self.table;
+        // the table as (cos, -sin) pairs: table[k] is pair k / 2 (k is a multiple of step, so even)
+        let tp = self.table.as_chunks::<2>().0;
         step >>= 2;
         while step >= 2 {
             len = (size / step) << 1;
             let q = len >> 2;
-            for out_off in (0..size).step_by(len) {
-                let (mut i, mut k) = (out_off, 0);
-                while i < out_off + q {
-                    let (a, b, c, d) = (i, i + q, i + 2 * q, i + 3 * q);
-                    let (ar, ai, br, bi) = (
-                        *out.get_unchecked(a),
-                        *out.get_unchecked(a + 1),
-                        *out.get_unchecked(b),
-                        *out.get_unchecked(b + 1),
-                    );
-                    let (cr, ci, dr, di) = (
-                        *out.get_unchecked(c),
-                        *out.get_unchecked(c + 1),
-                        *out.get_unchecked(d),
-                        *out.get_unchecked(d + 1),
-                    );
-                    let (tbr, tbi) = (*table.get_unchecked(k), inv * *table.get_unchecked(k + 1));
+            for block in out.chunks_exact_mut(len) {
+                // the four quarters of the block, as (re, im) pairs: the butterfly's a, b, c and d
+                let (ab, cd) = block.split_at_mut(2 * q);
+                let ((qa, qb), (qc, qd)) = (ab.split_at_mut(q), cd.split_at_mut(q));
+                let (qa, qb) = (qa.as_chunks_mut::<2>().0, qb.as_chunks_mut::<2>().0);
+                let (qc, qd) = (qc.as_chunks_mut::<2>().0, qd.as_chunks_mut::<2>().0);
+                let quads = qa
+                    .iter_mut()
+                    .zip(qb.iter_mut())
+                    .zip(qc.iter_mut().zip(qd.iter_mut()));
+                for (k, ((a, b), (c, d))) in (0..).step_by(step).zip(quads) {
+                    let ([ar, ai], [br, bi], [cr, ci], [dr, di]) = (*a, *b, *c, *d);
+                    let ([tbr, tbi], [tcr, tci], [tdr, tdi]) = (tp[k / 2], tp[k], tp[3 * k / 2]);
+                    let (tbi, tci, tdi) = (inv * tbi, inv * tci, inv * tdi);
                     let (mbr, mbi) = (br * tbr - bi * tbi, br * tbi + bi * tbr);
-                    let (tcr, tci) = (
-                        *table.get_unchecked(2 * k),
-                        inv * *table.get_unchecked(2 * k + 1),
-                    );
                     let (mcr, mci) = (cr * tcr - ci * tci, cr * tci + ci * tcr);
-                    let (tdr, tdi) = (
-                        *table.get_unchecked(3 * k),
-                        inv * *table.get_unchecked(3 * k + 1),
-                    );
                     let (mdr, mdi) = (dr * tdr - di * tdi, dr * tdi + di * tdr);
                     let (t0r, t0i, t1r, t1i) = (ar + mcr, ai + mci, ar - mcr, ai - mci);
                     let (t2r, t2i) = (mbr + mdr, mbi + mdi);
                     let (t3r, t3i) = (inv * (mbr - mdr), inv * (mbi - mdi));
-                    *out.get_unchecked_mut(a) = t0r + t2r;
-                    *out.get_unchecked_mut(a + 1) = t0i + t2i;
-                    *out.get_unchecked_mut(b) = t1r + t3i;
-                    *out.get_unchecked_mut(b + 1) = t1i - t3r;
-                    *out.get_unchecked_mut(c) = t0r - t2r;
-                    *out.get_unchecked_mut(c + 1) = t0i - t2i;
-                    *out.get_unchecked_mut(d) = t1r - t3i;
-                    *out.get_unchecked_mut(d + 1) = t1i + t3r;
-                    i += 2;
-                    k += step;
+                    *a = [t0r + t2r, t0i + t2i];
+                    *b = [t1r + t3i, t1i - t3r];
+                    *c = [t0r - t2r, t0i - t2i];
+                    *d = [t1r - t3i, t1i + t3r];
                 }
             }
             step >>= 2;
@@ -120,78 +102,50 @@ impl Fft {
     /// data: `size` real values; out: the first half of the spectrum and what fft.js leaves in the rest
     pub fn real(&self, out: &mut [f64], data: &[f64]) {
         assert!(out.len() == self.csize && data.len() == self.size);
-        unsafe { self.real4(out, data) } // safety: as inverse
-    }
-
-    unsafe fn real4(&self, out: &mut [f64], data: &[f64]) {
         let (size, inv) = (self.csize, 1.0f64);
         let mut step = 1usize << self.width;
         let mut len = (size / step) << 1;
-        for (t, off) in (0..size).step_by(len).enumerate() {
+        for (o, &off) in out.chunks_exact_mut(len).zip(&self.bitrev) {
             if len == 4 {
-                single_real2(out, data, off, self.bitrev[t] >> 1, step >> 1);
+                single_real2(o, data, off >> 1, step >> 1);
             } else {
-                single_real4(out, data, off, self.bitrev[t] >> 1, step >> 1, inv);
+                single_real4(o, data, off >> 1, step >> 1, inv);
             }
         }
-        let table = &self.table;
+        let tp = self.table.as_chunks::<2>().0; // as in transform4
         step >>= 2;
         while step >= 2 {
             len = (size / step) << 1;
-            let (half, q) = (len >> 1, len >> 2);
-            let hq = q >> 1;
-            for out_off in (0..size).step_by(len) {
-                let (mut i, mut k) = (0, 0);
-                while i <= hq {
-                    let a = out_off + i;
-                    let (b, c, d) = (a + q, a + 2 * q, a + 3 * q);
-                    let (ar, ai, br, bi) = (
-                        *out.get_unchecked(a),
-                        *out.get_unchecked(a + 1),
-                        *out.get_unchecked(b),
-                        *out.get_unchecked(b + 1),
-                    );
-                    let (cr, ci, dr, di) = (
-                        *out.get_unchecked(c),
-                        *out.get_unchecked(c + 1),
-                        *out.get_unchecked(d),
-                        *out.get_unchecked(d + 1),
-                    );
-                    let (tbr, tbi) = (*table.get_unchecked(k), inv * *table.get_unchecked(k + 1));
+            let q = len >> 2;
+            let (p, hq) = (q >> 1, q >> 1); // pairs in a quarter; fft.js's i runs to hq (i = 2 j)
+            for block in out.chunks_exact_mut(len) {
+                let (ab, cd) = block.split_at_mut(2 * q);
+                let ((qa, qb), (qc, qd)) = (ab.split_at_mut(q), cd.split_at_mut(q));
+                let (qa, qb) = (qa.as_chunks_mut::<2>().0, qb.as_chunks_mut::<2>().0);
+                let (qc, qd) = (qc.as_chunks_mut::<2>().0, qd.as_chunks_mut::<2>().0);
+                for j in 0..=hq / 2 {
+                    let k = j * step;
+                    let ([ar, ai], [br, bi], [cr, ci], [dr, di]) = (qa[j], qb[j], qc[j], qd[j]);
+                    let ([tbr, tbi], [tcr, tci], [tdr, tdi]) = (tp[k / 2], tp[k], tp[3 * k / 2]);
+                    let (tbi, tci, tdi) = (inv * tbi, inv * tci, inv * tdi);
                     let (mbr, mbi) = (br * tbr - bi * tbi, br * tbi + bi * tbr);
-                    let (tcr, tci) = (
-                        *table.get_unchecked(2 * k),
-                        inv * *table.get_unchecked(2 * k + 1),
-                    );
                     let (mcr, mci) = (cr * tcr - ci * tci, cr * tci + ci * tcr);
-                    let (tdr, tdi) = (
-                        *table.get_unchecked(3 * k),
-                        inv * *table.get_unchecked(3 * k + 1),
-                    );
                     let (mdr, mdi) = (dr * tdr - di * tdi, dr * tdi + di * tdr);
                     let (t0r, t0i, t1r, t1i) = (ar + mcr, ai + mci, ar - mcr, ai - mci);
                     let (t2r, t2i) = (mbr + mdr, mbi + mdi);
                     let (t3r, t3i) = (inv * (mbr - mdr), inv * (mbi - mdi));
-                    *out.get_unchecked_mut(a) = t0r + t2r;
-                    *out.get_unchecked_mut(a + 1) = t0i + t2i;
-                    *out.get_unchecked_mut(b) = t1r + t3i;
-                    *out.get_unchecked_mut(b + 1) = t1i - t3r;
-                    if i == 0 {
-                        *out.get_unchecked_mut(c) = t0r - t2r;
-                        *out.get_unchecked_mut(c + 1) = t0i - t2i;
-                    } else if i != hq {
-                        // the flipped half
+                    qa[j] = [t0r + t2r, t0i + t2i];
+                    qb[j] = [t1r + t3i, t1i - t3r];
+                    if j == 0 {
+                        qc[j] = [t0r - t2r, t0i - t2i];
+                    } else if 2 * j != hq {
+                        // the flipped half: fft.js's out_off + q - i and out_off + half - i
                         let (st0r, st0i, st1r, st1i) = (t1r, -t1i, t0r, -t0i);
                         let (st2r, st2i, st3r, st3i) =
                             (-inv * t3i, -inv * t3r, -inv * t2i, -inv * t2r);
-                        let (sa, sb) = (out_off + q - i, out_off + half - i);
-                        *out.get_unchecked_mut(sa) = st0r + st2r;
-                        *out.get_unchecked_mut(sa + 1) = st0i + st2i;
-                        *out.get_unchecked_mut(sb) = st1r + st3i;
-                        *out.get_unchecked_mut(sb + 1) = st1i - st3r;
+                        qa[p - j] = [st0r + st2r, st0i + st2i];
+                        qb[p - j] = [st1r + st3i, st1i - st3r];
                     }
-                    i += 2;
-                    k += step;
                 }
             }
             step >>= 2;
@@ -199,68 +153,53 @@ impl Fft {
     }
 }
 
-unsafe fn single2(out: &mut [f64], data: &[f64], o: usize, off: usize, step: usize) {
+// the first pass: `o` is one block of 4 or 8 values (chunks_exact), read from `data` at bit-reversed offsets
+fn single2(o: &mut [f64], data: &[f64], off: usize, step: usize) {
+    let [o0, o1, o2, o3] = o else { return };
     let (er, ei, or, oi) = (
-        *data.get_unchecked(off),
-        *data.get_unchecked(off + 1),
-        *data.get_unchecked(off + step),
-        *data.get_unchecked(off + step + 1),
+        data[off],
+        data[off + 1],
+        data[off + step],
+        data[off + step + 1],
     );
-    *out.get_unchecked_mut(o) = er + or;
-    *out.get_unchecked_mut(o + 1) = ei + oi;
-    *out.get_unchecked_mut(o + 2) = er - or;
-    *out.get_unchecked_mut(o + 3) = ei - oi;
+    (*o0, *o1, *o2, *o3) = (er + or, ei + oi, er - or, ei - oi);
 }
 
-unsafe fn single4(out: &mut [f64], data: &[f64], o: usize, off: usize, step: usize, inv: f64) {
+fn single4(o: &mut [f64], data: &[f64], off: usize, step: usize, inv: f64) {
+    let [o0, o1, o2, o3, o4, o5, o6, o7] = o else {
+        return;
+    };
     let (ar, ai, br, bi) = (
-        *data.get_unchecked(off),
-        *data.get_unchecked(off + 1),
-        *data.get_unchecked(off + step),
-        *data.get_unchecked(off + step + 1),
+        data[off],
+        data[off + 1],
+        data[off + step],
+        data[off + step + 1],
     );
-    let (cr, ci) = (
-        *data.get_unchecked(off + 2 * step),
-        *data.get_unchecked(off + 2 * step + 1),
-    );
-    let (dr, di) = (
-        *data.get_unchecked(off + 3 * step),
-        *data.get_unchecked(off + 3 * step + 1),
-    );
+    let (cr, ci) = (data[off + 2 * step], data[off + 2 * step + 1]);
+    let (dr, di) = (data[off + 3 * step], data[off + 3 * step + 1]);
     let (t0r, t0i, t1r, t1i) = (ar + cr, ai + ci, ar - cr, ai - ci);
     let (t2r, t2i, t3r, t3i) = (br + dr, bi + di, inv * (br - dr), inv * (bi - di));
-    *out.get_unchecked_mut(o) = t0r + t2r;
-    *out.get_unchecked_mut(o + 1) = t0i + t2i;
-    *out.get_unchecked_mut(o + 2) = t1r + t3i;
-    *out.get_unchecked_mut(o + 3) = t1i - t3r;
-    *out.get_unchecked_mut(o + 4) = t0r - t2r;
-    *out.get_unchecked_mut(o + 5) = t0i - t2i;
-    *out.get_unchecked_mut(o + 6) = t1r - t3i;
-    *out.get_unchecked_mut(o + 7) = t1i + t3r;
+    (*o0, *o1, *o2, *o3) = (t0r + t2r, t0i + t2i, t1r + t3i, t1i - t3r);
+    (*o4, *o5, *o6, *o7) = (t0r - t2r, t0i - t2i, t1r - t3i, t1i + t3r);
 }
 
-unsafe fn single_real2(out: &mut [f64], data: &[f64], o: usize, off: usize, step: usize) {
-    let (e, od) = (*data.get_unchecked(off), *data.get_unchecked(off + step));
-    *out.get_unchecked_mut(o) = e + od;
-    *out.get_unchecked_mut(o + 1) = 0.0;
-    *out.get_unchecked_mut(o + 2) = e - od;
-    *out.get_unchecked_mut(o + 3) = 0.0;
+fn single_real2(o: &mut [f64], data: &[f64], off: usize, step: usize) {
+    let [o0, o1, o2, o3] = o else { return };
+    let (e, od) = (data[off], data[off + step]);
+    (*o0, *o1, *o2, *o3) = (e + od, 0.0, e - od, 0.0);
 }
 
-unsafe fn single_real4(out: &mut [f64], data: &[f64], o: usize, off: usize, step: usize, inv: f64) {
+fn single_real4(o: &mut [f64], data: &[f64], off: usize, step: usize, inv: f64) {
+    let [o0, o1, o2, o3, o4, o5, o6, o7] = o else {
+        return;
+    };
     let (ar, br, cr, dr) = (
-        *data.get_unchecked(off),
-        *data.get_unchecked(off + step),
-        *data.get_unchecked(off + 2 * step),
-        *data.get_unchecked(off + 3 * step),
+        data[off],
+        data[off + step],
+        data[off + 2 * step],
+        data[off + 3 * step],
     );
     let (t0r, t1r, t2r, t3r) = (ar + cr, ar - cr, br + dr, inv * (br - dr));
-    *out.get_unchecked_mut(o) = t0r + t2r;
-    *out.get_unchecked_mut(o + 1) = 0.0;
-    *out.get_unchecked_mut(o + 2) = t1r;
-    *out.get_unchecked_mut(o + 3) = -t3r;
-    *out.get_unchecked_mut(o + 4) = t0r - t2r;
-    *out.get_unchecked_mut(o + 5) = 0.0;
-    *out.get_unchecked_mut(o + 6) = t1r;
-    *out.get_unchecked_mut(o + 7) = t3r;
+    (*o0, *o1, *o2, *o3) = (t0r + t2r, 0.0, t1r, -t3r);
+    (*o4, *o5, *o6, *o7) = (t0r - t2r, 0.0, t1r, t3r);
 }

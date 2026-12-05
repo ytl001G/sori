@@ -2,6 +2,7 @@
 //! sori-core. Prints one JSON line, the same bytes as the Node CLI for the same command and file; exit code 0 = ok,
 //! 1 = error. What needs audio decoding or rendering (import, export, apply, measure, ...), `live`, `batch` and help
 //! stay in Node: those are answered with NODE_ONLY.
+#![forbid(unsafe_code)] // file commands: nothing here needs memory checks turned off
 #![warn(clippy::too_many_lines)]
 
 mod args;
@@ -68,15 +69,15 @@ fn is_help(argv: &[String]) -> bool {
 
 /// --track / --to-track given by name -> numbers in the project's order
 fn track_names(c: &mut Ctx) -> Result<(), Fail> {
-    let names: Vec<String> = c.p.tracks.iter().map(|t| t.name.clone()).collect();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let names: Vec<&str> = c.p.tracks.iter().map(|t| t.name.as_str()).collect();
+    let o = &mut c.o;
     for k in ["track", "to-track"] {
-        let v = match c.o.get(k) {
+        let v = match o.get(k) {
             Some(Val::Trk(r)) => Val::Num(track_no(&names, r, k)?),
             Some(Val::Trks(rs)) => Val::Nums(rs.iter().map(|r| track_no(&names, r, k)).collect::<Result<_, _>>()?),
             _ => continue,
         };
-        c.o.insert(k.into(), v);
+        o.insert(k.into(), v);
     }
     Ok(())
 }
@@ -101,7 +102,9 @@ fn execute(v: &Verb, o: std::collections::HashMap<String, Val>, file: std::path:
         save(&c)?;
     }
     let mut out = Map::from_iter([("ok".to_owned(), Value::Bool(true))]);
-    out.extend(res.as_object().cloned().unwrap_or_default());
+    if let Value::Object(res) = res {
+        out.extend(res);
+    }
     Ok(Value::Object(out))
 }
 
@@ -116,7 +119,7 @@ fn run(argv: &[String]) -> Result<Value, Fail> {
     let Some(v) = PORTED.iter().find(|v| v.name == name) else { return Err(node_only(&format!("\"{name}\""))) };
     let p = verbs::parse(v, argv.get(name.split(" ").count()..).unwrap_or_default())?;
     let cwd = std::env::current_dir().map_err(|e| Fail::new("FAILED", e.to_string()))?;
-    let file = resolve(&cwd, &p.pos[0]);
+    let file = resolve(&cwd, p.pos[0]);
     if v.write {
         pipe::check(&file)?;
     }
@@ -126,8 +129,11 @@ fn run(argv: &[String]) -> Result<Value, Fail> {
 fn main() {
     let argv: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let res = run(&argv).unwrap_or_else(Fail::json);
-    let ok = res["ok"] == Value::Bool(true);
-    let mut line = sori_core::js::stringify(&res);
+    // an answer that cannot be written as JSON is itself an error answer
+    let (ok, mut line) = match sori_core::js::stringify(&res) {
+        Ok(line) => (res["ok"] == Value::Bool(true), line),
+        Err(_) => (false, br#"{"ok":false,"error":"FAILED","message":"the answer could not be written"}"#.to_vec()),
+    };
     line.push(b'\n');
     let _ = std::io::stdout().lock().write_all(&line);
     std::process::exit(if ok { 0 } else { 1 });

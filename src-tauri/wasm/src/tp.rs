@@ -144,11 +144,11 @@ impl Lim {
         out
     }
 
-    unsafe fn run(&mut self, need: impl Iterator<Item = f32>, out: *mut f32) -> usize {
+    fn run(&mut self, need: impl Iterator<Item = f32>, out: &mut [f32]) -> usize {
         let mut made = 0;
         for v in need {
             if let Some(g) = self.step(v) {
-                *out.add(made) = g;
+                out[made] = g;
                 made += 1;
             }
         }
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn lim_push(h: *mut Lim, pk: *const f32, n: usize, out: *m
             1.0
         }
     };
-    s.run(slice(pk, n).iter().map(need), out)
+    s.run(slice(pk, n).iter().map(need), slice_mut(out, n))
 }
 
 /// the last L - 1 gains; frees the handle
@@ -197,5 +197,5 @@ pub unsafe extern "C" fn lim_push(h: *mut Lim, pk: *const f32, n: usize, out: *m
 pub unsafe extern "C" fn lim_end(h: *mut Lim, out: *mut f32) -> usize {
     let mut s = Box::from_raw(h);
     let tail = s.l - 1;
-    s.run(std::iter::repeat_n(1.0, tail), out)
+    s.run(std::iter::repeat_n(1.0, tail), slice_mut(out, tail))
 }

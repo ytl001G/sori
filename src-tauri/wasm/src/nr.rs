@@ -109,11 +109,12 @@ struct Stft {
 
 impl Stft {
     /// table: fft.js's trig table (2 N doubles); hann: the window (N floats); both made in JS
-    unsafe fn new(table: *const f64, hann: *const f32) -> Self {
-        let fft = Fft::new(N, slice(table, 2 * N).to_vec());
+    /// copies: a handle keeps its own (JS frees its blocks on its own schedule)
+    fn new(table: &[f64], hann: &[f32]) -> Self {
+        let fft = Fft::new(N, table.to_vec());
         Stft {
             fft,
-            hann: slice(hann, N).to_vec(),
+            hann: hann.to_vec(),
             frame: vec![0.0; N],
             spec: vec![0.0; 2 * N],
         }
@@ -173,7 +174,7 @@ impl Nr {
     }
 
     /// every whole frame waiting in buf; the finished samples go to out
-    unsafe fn run(&mut self, out: *mut f32) -> usize {
+    fn run(&mut self, out: &mut [f32]) -> usize {
         let (mut at, mut made) = (0, 0);
         while at + N <= self.buf.len() {
             self.stft.forward(&self.buf[at..at + N]);
@@ -188,7 +189,7 @@ impl Nr {
                 if self.skip > 0 {
                     self.skip -= 1;
                 } else {
-                    *out.add(made) = *v;
+                    out[made] = *v;
                     made += 1;
                 }
             }
@@ -214,7 +215,7 @@ pub unsafe extern "C" fn nr_new(
     floor: f64,
 ) -> *mut Nr {
     Box::into_raw(Box::new(Nr {
-        stft: Stft::new(table, hann),
+        stft: Stft::new(slice(table, 2 * N), slice(hann, N)),
         res: vec![0.0; 2 * N],
         limit: slice(profile, K).iter().map(|p| p * th).collect(),
         floor: floor as f32,
@@ -233,8 +234,9 @@ pub unsafe extern "C" fn nr_new(
 /// h came from nr_new and is not ended; p holds n floats; out has room for n + HOP
 #[no_mangle]
 pub unsafe extern "C" fn nr_push(h: *mut Nr, p: *const f32, n: usize, out: *mut f32) -> usize {
-    (*h).buf.extend_from_slice(slice(p, n));
-    (*h).run(out)
+    let s = &mut *h;
+    s.buf.extend_from_slice(slice(p, n));
+    s.run(slice_mut(out, n + HOP))
 }
 
 /// the rest of the channel (at most N + HOP samples, the last ones past its end); frees the handle
@@ -245,7 +247,7 @@ pub unsafe extern "C" fn nr_push(h: *mut Nr, p: *const f32, n: usize, out: *mut 
 pub unsafe extern "C" fn nr_end(h: *mut Nr, out: *mut f32) -> usize {
     let mut s = Box::from_raw(h);
     s.buf.resize(s.buf.len() + N, 0.0);
-    s.run(out)
+    s.run(slice_mut(out, N + HOP))
 }
 
 /// adds the magnitude of every whole frame of x (one each HOP) to mag; returns the number of frames
@@ -260,7 +262,8 @@ pub unsafe extern "C" fn nr_profile(
     n: usize,
     mag: *mut f64,
 ) -> usize {
-    let (mut st, x, mag) = (Stft::new(table, hann), slice(x, n), slice_mut(mag, K));
+    let mut st = Stft::new(slice(table, 2 * N), slice(hann, N));
+    let (x, mag) = (slice(x, n), slice_mut(mag, K));
     let mut frames = 0;
     while frames * HOP + N <= n {
         st.forward(&x[frames * HOP..frames * HOP + N]);

@@ -1,6 +1,11 @@
 [workspace]
 members = ["core", "cli", "wasm"]
 
+# a panic loses the user's work (the shell) or kills the worker (WebAssembly): errors are returned, never unwrapped
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
 [package]
 name = "sori-app"
 version = "0.4.0"
@@ -8,6 +13,9 @@ edition = "2021"
 license = "MIT"
 description = "Sori in a Tauri window: the same page and window.soriHost contract as the Electron shell"
 publish = false
+
+[lints]
+workspace = true
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

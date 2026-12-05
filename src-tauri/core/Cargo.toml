@@ -6,6 +6,9 @@ license = "MIT"
 description = "Sori file formats: audiopack, WAV, .vproj (a port of src/core)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "sori_core"
 

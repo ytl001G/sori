@@ -137,17 +137,12 @@ mod tests {
     fn codes() {
         let dir = std::env::temp_dir().join(format!("sori-shell-disk-{}", std::process::id()));
         let d = dir.to_string_lossy().into_owned();
-        assert_eq!(stat(&format!("{d}\\none")).unwrap(), Value::Null);
-        let e = disk_op("readText".into(), vec![json!(format!("{d}\\none"))]).unwrap_err();
-        assert_eq!(e.code, "ENOENT");
-        disk_op("mkdir".into(), vec![json!(format!("{d}\\a\\b"))]).unwrap();
-        assert_eq!(
-            disk_op("rmdir".into(), vec![json!(format!("{d}\\a"))])
-                .unwrap_err()
-                .code,
-            "ENOTEMPTY"
-        );
-        rm(&d, true).unwrap();
-        rm(&d, true).unwrap(); // missing: fine
+        let code = |op: &str, p: String| disk_op(op.into(), vec![json!(p)]).map_err(|e| e.code);
+        assert!(stat(&format!("{d}\\none")).is_ok_and(|v| v == Value::Null));
+        assert_eq!(code("readText", format!("{d}\\none")), Err("ENOENT".into()));
+        assert!(code("mkdir", format!("{d}\\a\\b")).is_ok());
+        assert_eq!(code("rmdir", format!("{d}\\a")), Err("ENOTEMPTY".into()));
+        assert!(rm(&d, true).is_ok());
+        assert!(rm(&d, true).is_ok(), "missing: fine");
     }
 }

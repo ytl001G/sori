@@ -96,8 +96,12 @@ pub fn unpack(b: &[u8], channels: usize, length: usize) -> Result<Vec<Vec<f32>>>
             if b.len() != 1 + channels * length * 4 {
                 return Err(bad());
             }
-            let all: Vec<f32> = b[1..].as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
-            Ok((0..channels).map(|k| all[k * length..(k + 1) * length].to_vec()).collect())
+            // each channel read straight from its bytes (channels one after another)
+            let ch = |c: &[u8]| c.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x)).collect();
+            if length == 0 {
+                return Ok(vec![vec![]; channels]); // chunks of no bytes do not exist
+            }
+            Ok(b[1..].chunks_exact(length * 4).map(ch).collect())
         }
         Some(&kind @ (16 | 24)) => unpack_bits(b, kind, channels, length),
         _ => Err(bad()),

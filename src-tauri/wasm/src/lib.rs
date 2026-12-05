@@ -8,6 +8,11 @@
 //! The sound loops (nr, rv, bq, tp, de) are ports of the JS loops they replaced and give the same bits: the same
 //! double operations in the same order, float32 where JS stored to a Float32Array. Anything from Math with more
 //! than one correct rounding (cos, exp, pow, log10) is worked out in JS and passed in, or imported (de.rs).
+//!
+//! Why the exports are `unsafe extern "C"`: JS hands them addresses in the module's memory and handles from an
+//! earlier call. Rust cannot check what JS put there, so making slices of them (from_raw_parts) and taking a handle
+//! back (Box::from_raw) are unsafe; no safe form exists across this boundary without bindgen, which copies every
+//! step. Each export does this once at its top, under its `# Safety` (what wasm.js promises); the loops are safe.
 mod bq;
 mod de;
 mod fft;
@@ -29,20 +34,25 @@ fn js_max(a: f64, b: f64) -> f64 {
     }
 }
 
-fn layout(n: usize) -> Layout {
-    Layout::from_size_align(n.max(1), 8).unwrap()
+/// None: more bytes than an address can hold
+fn layout(n: usize) -> Option<Layout> {
+    Layout::from_size_align(n.max(1), 8).ok()
 }
 
+/// a block of n bytes for JS to fill; 0 when there is no memory for it (wasm.js throws then)
 #[no_mangle]
 pub extern "C" fn alloc(n: usize) -> *mut u8 {
-    unsafe { raw_alloc(layout(n)) }
+    // unsafe: the allocator's raw form, the only one that hands out a block without an owner on the Rust side
+    layout(n).map_or(std::ptr::null_mut(), |l| unsafe { raw_alloc(l) })
 }
 
 /// # Safety
 /// p came from alloc(n)
 #[no_mangle]
 pub unsafe extern "C" fn free(p: *mut u8, n: usize) {
-    dealloc(p, layout(n))
+    if let Some(l) = layout(n) {
+        dealloc(p, l)
+    }
 }
 
 #[no_mangle]

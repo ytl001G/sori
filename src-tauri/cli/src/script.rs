@@ -69,17 +69,23 @@ fn free_num(c: &mut Count, mut n: u64) -> u64 {
 }
 /// script.js number(): a written number is kept unless repeated; the rest count on from the character's last integer
 fn number(lines: &mut [Line], nums: Vec<Option<Value>>) {
-    let mut per: HashMap<String, Count> = HashMap::new();
+    // each line's character as an index into `per` (the names stay borrowed only while they are counted)
+    let mut ids: HashMap<&str, usize> = HashMap::new();
+    let mut of: Vec<usize> = Vec::with_capacity(lines.len());
+    for l in lines.iter() {
+        let next = ids.len();
+        of.push(*ids.entry(&l.char).or_insert(next));
+    }
+    let mut per: Vec<Count> = (0..ids.len()).map(|_| Count::default()).collect();
     let mut nums = nums;
-    for (l, n) in lines.iter().zip(nums.iter_mut()) {
+    for (&i, n) in of.iter().zip(nums.iter_mut()) {
         let Some(v) = n else { continue };
-        let used = &mut per.entry(l.char.clone()).or_default().used;
-        if !used.insert(key(v)) {
+        if !per[i].used.insert(key(v)) {
             *n = None;
         }
     }
-    for (l, n) in lines.iter_mut().zip(nums) {
-        let c = per.entry(l.char.clone()).or_default();
+    for ((l, n), &i) in lines.iter_mut().zip(nums).zip(&of) {
+        let c = &mut per[i];
         let v = n.unwrap_or_else(|| {
             let x = free_num(c, c.last + 1);
             c.used.insert(format!("n:{x}"));
@@ -112,7 +118,7 @@ fn read_chars(saved: Option<&Value>, lines: &[Line]) -> Value {
         let hex = |s: &&str| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
         let color = color.filter(hex).unwrap_or("#38BDF8");
         out.push((
-            l.char.clone(),
+            l.char.clone(), // a copy: the name becomes a key of the new JSON object and the line keeps its own
             json!({ "color": color, "fx": clamp_chain(TRACK_KINDS, c.and_then(|c| c.get("fx"))) }),
         ));
     }

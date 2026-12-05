@@ -26,7 +26,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         sh.boot(),
         include_str!("../host.js")
     );
-    let mut args = if sh.smoke.is_some() {
+    let mut args = if sh.smoke {
         format!("{ARGS}{FAKE_MIC}")
     } else {
         ARGS.into()
@@ -48,8 +48,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // a file dropped outside the timeline must never replace the app page
         .on_navigation(|u| u.host_str() == Some("tauri.localhost"))
         .on_new_window(|_, _| NewWindowResponse::Deny);
-    if let Some(dir) = &sh.smoke {
-        b = b.data_directory(dir.join("webview")); // settings (localStorage) of a smoke run go with its temp folder
+    if sh.smoke {
+        b = b.data_directory(sh.data.join("webview")); // settings (localStorage) of a smoke run go with its temp folder
     }
     if sh.hidden {
         // WebView2 has no offscreen mode and a hidden window gets no frames: shown off the screen, behind the
@@ -76,10 +76,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     if let Some(id) = desktop {
         on_desktop(&win, &id);
     }
-    let app2 = app.clone();
+    // one more handle on the app (a count): the crash handler below lives as long as the page
+    let app = app.clone();
+    // unsafe: WebView2 is a COM API, every call to it is unsafe in the windows crate; on the window's thread, as COM
+    // requires
     win.with_webview(move |wv| unsafe {
         if let Ok(core) = wv.controller().CoreWebView2() {
-            let _ = setup(&core, &app2, hidden);
+            let _ = setup(&core, app, hidden);
         }
     })?;
     Ok(win)
@@ -94,6 +97,7 @@ fn on_desktop(win: &WebviewWindow, id: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
     let Ok(hwnd) = win.hwnd() else { return };
     let hwnd = HWND(hwnd.0 as _);
+    // unsafe: COM (the virtual desktop manager) and Win32 window calls have no safe form in the windows crate
     let moved = (|| unsafe {
         let guid = windows_core::GUID::try_from(id.trim_matches(['{', '}']))
             .map_err(|_| windows_core::Error::empty())?;
@@ -114,6 +118,7 @@ fn no_activate(win: &WebviewWindow) -> tauri::Result<()> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::*;
     let hwnd = HWND(win.hwnd()?.0 as _);
+    // unsafe: raw Win32 window calls (no safe form in the windows crate) on this window's own handle
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         SetWindowLongPtrW(
@@ -128,7 +133,7 @@ fn no_activate(win: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
-unsafe fn setup(core: &ICoreWebView2, app: &AppHandle, muted: bool) -> windows_core::Result<()> {
+unsafe fn setup(core: &ICoreWebView2, app: AppHandle, muted: bool) -> windows_core::Result<()> {
     core.Settings()?.SetAreDefaultContextMenusEnabled(false)?;
     let mut token = 0i64;
     let allow = PermissionRequestedEventHandler::create(Box::new(|_, a| {
@@ -142,7 +147,6 @@ unsafe fn setup(core: &ICoreWebView2, app: &AppHandle, muted: bool) -> windows_c
         Ok(())
     }));
     core.add_PermissionRequested(&allow, &mut token)?;
-    let app = app.clone();
     let failed = ProcessFailedEventHandler::create(Box::new(move |_, a| {
         if let Some(a) = a {
             let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();

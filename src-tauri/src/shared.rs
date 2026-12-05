@@ -28,7 +28,7 @@ pub async fn disk_read_shared(
         return Ok(false);
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    // WebView2 calls belong on the window's thread
+    // WebView2 calls belong on the window's thread. unsafe: COM calls and the copy into memory WebView2 made
     win.with_webview(move |wv| {
         let _ = tx.send(unsafe { post(&wv, &bytes, id) });
     })
@@ -45,6 +45,7 @@ unsafe fn post(wv: &PlatformWebview, b: &[u8], id: u32) -> windows_core::Result<
     let buf = env.CreateSharedBuffer(b.len() as u64)?;
     let mut p = std::ptr::null_mut();
     buf.Buffer(&mut p)?;
+    // the buffer was made b.len() bytes long just above, and nothing else holds it yet
     std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len());
     let core: ICoreWebView2_17 = wv.controller().CoreWebView2()?.cast()?;
     let data = HSTRING::from(format!("{{\"id\":{id}}}"));
@@ -77,6 +78,7 @@ async fn on_ui<T: Send + 'static>(
 /// a buffer of `size` bytes for the page to fill, posted as `{ id, write: true }`
 #[tauri::command]
 pub async fn disk_write_open(win: WebviewWindow, size: u64, id: u32) -> Res<()> {
+    // unsafe: WebView2 is a COM API, every call to it is unsafe in the windows crate
     on_ui(&win, move |wv| unsafe {
         let env: ICoreWebView2Environment12 = wv.environment().cast()?;
         let buf = env.CreateSharedBuffer(size)?;
@@ -101,48 +103,54 @@ pub async fn disk_write_shared(
     let at = match id {
         None => (0usize, 0usize),
         Some(id) => {
+            // unsafe: COM calls on the buffer
             on_ui(&win, move |_| unsafe {
-                let found = OPEN.with(|o| o.borrow().get(&id).cloned());
-                let buf = found.ok_or_else(windows_core::Error::empty)?;
-                let mut p = std::ptr::null_mut();
-                buf.Buffer(&mut p)?;
-                let mut n = 0u64;
-                buf.Size(&mut n)?;
-                Ok((p as usize, n as usize))
+                OPEN.with(|o| {
+                    let open = o.borrow();
+                    let buf = open.get(&id).ok_or_else(windows_core::Error::empty)?;
+                    let mut p = std::ptr::null_mut();
+                    buf.Buffer(&mut p)?;
+                    let mut n = 0u64;
+                    buf.Size(&mut n)?;
+                    Ok((p as usize, n as usize))
+                })
             })
             .await?
         }
     };
-    let file = path.clone();
     let wrote = tauri::async_runtime::spawn_blocking(move || {
         let data: &[u8] = if at.1 == 0 {
             &[]
         } else {
+            // unsafe: the bytes are WebView2's shared memory, which Rust cannot check. It stays mapped and
+            // unchanged while this thread runs: the buffer is closed only after the await below, and the page
+            // finished filling it before it asked for this write
             unsafe { std::slice::from_raw_parts(at.0 as *const u8, at.1) }
         };
-        let p = std::path::Path::new(&file);
-        if atomic {
+        let p = std::path::Path::new(&path);
+        let r = if atomic {
             sori_core::safewrite::write_atomic(p, data)
         } else {
             std::fs::File::create(p).and_then(|mut f| f.write_all(data))
-        }
+        };
+        r.map_err(fail("open", &path))
     })
     .await;
     if let Some(id) = id {
+        // unsafe: a COM call (Close)
         let _ = on_ui(&win, move |_| unsafe {
             OPEN.with(|o| o.borrow_mut().remove(&id))
                 .map_or(Ok(()), |b| b.Close())
         })
         .await;
     }
-    wrote
-        .map_err(|e| bad(&e.to_string()))?
-        .map_err(fail("open", &path))
+    wrote.map_err(|e| bad(&e.to_string()))?
 }
 
 /// the page as it is drawn, saved as a PNG at `file` (smoke screenshots, SORI_SHOTS; main.js's capturePage)
 pub async fn capture(win: &WebviewWindow, file: String) -> Result<(), String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
+    // unsafe: COM calls (a file stream, WebView2's CapturePreview)
     win.with_webview(move |wv| {
         if let Err(e) = unsafe { start_capture(&wv, &file, tx) } {
             eprintln!("capture {file}: {e}");
@@ -169,7 +177,8 @@ unsafe fn start_capture(
         None,
     )?;
     let core = wv.controller().CoreWebView2()?;
-    let keep = stream.clone(); // the file closes when the last reference goes, after the PNG is written
+    // one more COM reference (a count, no copy): the file closes when the last one goes, after the PNG is written
+    let keep = stream.clone();
     let done = webview2_com::CapturePreviewCompletedHandler::create(Box::new(move |r| {
         drop(keep);
         let _ = tx.send(r.map_err(|e| e.to_string()));

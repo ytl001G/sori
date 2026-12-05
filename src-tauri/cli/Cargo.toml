@@ -6,6 +6,9 @@ license = "MIT"
 description = "sori: the file commands of the AI command line that need no audio (a port of src/cli) on sori-core"
 publish = false
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "sori"
 path = "src/main.rs"

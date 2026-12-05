@@ -6,6 +6,9 @@ use serde_json::{json, Map, Value};
 use sori_core::js;
 use sori_core::vproj::{Clip, Marker, Project, Track};
 
+/// what a missing master or character table reads as (the loader fills both in)
+static NULL: Value = Value::Null;
+
 pub fn r4(x: f64) -> f64 {
     js::round(x * 1e4) / 1e4
 }
@@ -27,7 +30,7 @@ pub fn project_end<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> u64 {
 /// a clip as sori info shows it, without its index
 fn clip_body(sr: f64, c: &Clip) -> Map<String, Value> {
     let s = |f: u64| r4(f as f64 / sr);
-    let shape = |x: &Option<String>| x.clone().unwrap_or_else(|| "linear".into());
+    let shape = |x: &Option<String>| x.as_deref().unwrap_or("linear").to_owned();
     let v = json!({
         "name": c.name, "start": s(c.start), "end": s(clip_end(c)), "length": s(c.length),
         "startFrame": c.start, "lengthFrames": c.length, "volumeDb": db(c.gain),
@@ -35,7 +38,10 @@ fn clip_body(sr: f64, c: &Clip) -> Map<String, Value> {
         "fadeInShape": shape(&c.fade_in_shape), "fadeOutShape": shape(&c.fade_out_shape),
         "channels": c.src.channels(),
     });
-    v.as_object().cloned().expect("an object")
+    match v {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    }
 }
 fn clips_info(sr: f64, t: &Track) -> Value {
     let one = |(k, c)| {
@@ -64,7 +70,7 @@ pub fn clip_where(p: &Project, ti: usize, ci: usize) -> Value {
 }
 
 pub fn master_info(p: &Project) -> Value {
-    let m = p.master.as_ref().expect("normalized on load");
+    let m = p.master.as_ref().unwrap_or(&NULL); // normalized on load
     json!({ "gainDb": m["gainDb"], "fx": chain_info(MASTER_KINDS, &m["fx"]) })
 }
 
@@ -85,7 +91,10 @@ pub fn describe(p: &Project) -> Value {
 
 /// a script project: lines in list order with their takes by name; characters with lines in script order
 pub fn describe_script(p: &Project) -> Value {
-    let (sr, sc) = (f64::from(p.sample_rate), p.script.as_ref().expect("a script project"));
+    let Some(sc) = p.script.as_ref() else {
+        return Value::Null;
+    };
+    let sr = f64::from(p.sample_rate);
     let lines = &sc.lines;
     let mut names: Vec<&str> = vec![];
     for l in lines {
@@ -93,7 +102,7 @@ pub fn describe_script(p: &Project) -> Value {
             names.push(&l.char);
         }
     }
-    let chars = sc.chars.as_ref().expect("normalized on load");
+    let chars = sc.chars.as_ref().unwrap_or(&NULL); // normalized on load
     let character = |name: &&str| {
         let of = || lines.iter().filter(|l| l.char == *name);
         json!({ "name": name, "color": chars[*name]["color"], "done": of().filter(|l| is_done(l)).count(),

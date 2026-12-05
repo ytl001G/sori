@@ -7,8 +7,18 @@ use std::slice::{from_raw_parts as slice, from_raw_parts_mut as slice_mut};
 
 #[link(wasm_import_module = "math")]
 extern "C" {
-    fn log10(x: f64) -> f64;
-    fn pow(x: f64, y: f64) -> f64;
+    #[link_name = "log10"]
+    fn js_log10(x: f64) -> f64;
+    #[link_name = "pow"]
+    fn js_pow(x: f64, y: f64) -> f64;
+}
+// unsafe: Rust cannot check a function another module (here JS's Math) provides. These take and give numbers only,
+// so no memory is at risk
+fn log10(x: f64) -> f64 {
+    unsafe { js_log10(x) }
+}
+fn pow(x: f64, y: f64) -> f64 {
+    unsafe { js_pow(x, y) }
 }
 
 // the high band against the whole sound: under LOW the level is under DEESS.start (-12 dB = 0.2512), over HIGH it is
@@ -27,7 +37,7 @@ struct K {
     all: f64,
 }
 
-unsafe fn gain(eh: f64, ef: f64, k: &K) -> f64 {
+fn gain(eh: f64, ef: f64, k: &K) -> f64 {
     if ef < k.floor {
         return 1.0;
     }

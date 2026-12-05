@@ -2,7 +2,7 @@
 //! range delete / keep / insert, marker add / remove / set.
 use crate::args::{bad, Val};
 use crate::edit::{clamp_fades, insert_gap, keep_range, remap_frame, ripple_delete, sort_clips, split_at, trim_clip};
-use crate::project::{clip_of, clips, frames, name, num, secs, text, track, Ctx};
+use crate::project::{clip_of, clips, frames, name, need, num, secs, text, track, Ctx};
 use crate::summary::{clip_end, clip_where, project_end};
 use crate::Fail;
 use serde_json::{json, Value};
@@ -10,9 +10,9 @@ use sori_core::vproj::{Clip, Marker};
 
 /// --track N --clip K -> (track, clip) from 0
 fn the_clip(c: &Ctx) -> Result<(usize, usize), Fail> {
-    let n = num(c, "track").unwrap();
+    let n = need(c, "track")?;
     let ti = track(c, n)?;
-    Ok((ti, clip_of(c, ti, n, num(c, "clip").unwrap())?))
+    Ok((ti, clip_of(c, ti, n, need(c, "clip")?)?))
 }
 
 pub fn move_(c: &mut Ctx) -> Result<Value, Fail> {
@@ -55,21 +55,20 @@ fn nos(ts: &[usize]) -> Vec<usize> {
 }
 
 pub fn split(c: &mut Ctx) -> Result<Value, Fail> {
-    let f = frames(c, num(c, "at").unwrap());
+    let f = frames(c, need(c, "at")?);
     let under = |cs: &[Clip]| cs.iter().any(|x| x.start < f && clip_end(x) > f);
     let hit: Vec<usize> = targets(c)?.into_iter().filter(|&i| under(&c.p.tracks[i].clips)).collect();
     if hit.is_empty() {
         return Err(Fail::new("NOTHING_TO_DO", "no clip at that time on the chosen tracks"));
     }
     for &i in &hit {
-        *clips(c, i) = split_at(&c.p.tracks[i].clips, f);
+        *clips(c, i) = split_at(std::mem::take(clips(c, i)), f);
     }
     Ok(json!({ "split": nos(&hit), "at": secs(c, f) }))
 }
 
 pub fn set(c: &mut Ctx) -> Result<Value, Fail> {
     let (ti, ci) = the_clip(c)?;
-    let mut x = c.p.tracks[ti].clips[ci].clone();
     let volume = num(c, "volume").map(|v| crate::pow::gain(v.clamp(-24.0, 12.0)));
     let fade_in = num(c, "fade-in").map(|s| frames(c, s));
     let fade_out = num(c, "fade-out").map(|s| frames(c, s));
@@ -79,12 +78,13 @@ pub fn set(c: &mut Ctx) -> Result<Value, Fail> {
             "nothing to change: give --volume, --fade-in, --fade-out or a --fade-in-shape / --fade-out-shape",
         ));
     }
+    let mut x = clips(c, ti).remove(ci);
     x.gain = volume.unwrap_or(x.gain);
     x.fade_in = fade_in.unwrap_or(x.fade_in);
     x.fade_out = fade_out.unwrap_or(x.fade_out);
     x.fade_in_shape = si.or(x.fade_in_shape);
     x.fade_out_shape = so.or(x.fade_out_shape);
-    clips(c, ti)[ci] = clamp_fades(x);
+    clips(c, ti).insert(ci, clamp_fades(x));
     Ok(json!({ "clip": clip_where(&c.p, ti, ci) }))
 }
 
@@ -94,15 +94,15 @@ pub fn trim(c: &mut Ctx) -> Result<Value, Fail> {
     if start.is_none() && end.is_none() {
         return Err(bad("give --start SEC and/or --end SEC"));
     }
-    let mut n = c.p.tracks[ti].clips[ci].clone();
+    let mut list = std::mem::take(clips(c, ti));
+    let mut n = list.remove(ci);
     if let Some(s) = start {
-        n = trim_clip(&n, true, frames(c, s));
+        n = trim_clip(n, true, frames(c, s));
     }
     if let Some(e) = end {
-        n = trim_clip(&n, false, frames(c, e));
+        n = trim_clip(n, false, frames(c, e));
     }
-    let mut list = std::mem::take(clips(c, ti));
-    list[ci] = n;
+    list.insert(ci, n);
     let (list, at) = sort_clips(list, ci);
     *clips(c, ti) = list;
     Ok(json!({ "clip": clip_where(&c.p, ti, at) }))
@@ -118,10 +118,10 @@ fn span(c: &Ctx) -> Result<(u64, u64), Fail> {
     Ok((a, b))
 }
 /// the same edit on each chosen track
-fn on_range(c: &mut Ctx, edit: impl Fn(&[Clip]) -> Vec<Clip>) -> Result<Vec<usize>, Fail> {
+fn on_range(c: &mut Ctx, edit: impl Fn(Vec<Clip>) -> Vec<Clip>) -> Result<Vec<usize>, Fail> {
     let ts = targets(c)?;
     for &i in &ts {
-        *clips(c, i) = edit(&c.p.tracks[i].clips);
+        *clips(c, i) = edit(std::mem::take(clips(c, i)));
     }
     Ok(ts)
 }
@@ -147,7 +147,7 @@ pub fn range_keep(c: &mut Ctx) -> Result<Value, Fail> {
 }
 
 pub fn range_insert(c: &mut Ctx) -> Result<Value, Fail> {
-    let (at, len) = (frames(c, num(c, "at").unwrap()), frames(c, num(c, "length").unwrap()));
+    let (at, len) = (frames(c, need(c, "at")?), frames(c, need(c, "length")?));
     if len < 1 {
         return Err(bad("--length must be more than 0"));
     }
@@ -165,14 +165,14 @@ fn marker_at(c: &Ctx, n: f64) -> Result<usize, Fail> {
 fn resort(c: &mut Ctx, at: usize) -> Value {
     let mut tagged: Vec<(usize, Marker)> = std::mem::take(&mut c.p.markers).into_iter().enumerate().collect();
     tagged.sort_by_key(|(_, m)| m.frame);
-    let i = tagged.iter().position(|(k, _)| *k == at).unwrap();
+    let i = tagged.iter().position(|(k, _)| *k == at).unwrap_or(0);
     c.p.markers = tagged.into_iter().map(|(_, m)| m).collect();
     let m = &c.p.markers[i];
     json!({ "marker": { "index": i + 1, "name": m.name, "at": secs(c, m.frame) } })
 }
 
 pub fn marker_add(c: &mut Ctx) -> Result<Value, Fail> {
-    let f = frames(c, num(c, "at").unwrap());
+    let f = frames(c, need(c, "at")?);
     if c.p.markers.iter().any(|m| m.frame == f) {
         return Err(Fail::new("EXISTS", "there is already a marker at that time"));
     }
@@ -186,13 +186,13 @@ pub fn marker_add(c: &mut Ctx) -> Result<Value, Fail> {
 }
 
 pub fn marker_remove(c: &mut Ctx) -> Result<Value, Fail> {
-    let n = num(c, "marker").unwrap();
+    let n = need(c, "marker")?;
     let m = c.p.markers.remove(marker_at(c, n)?);
     Ok(json!({ "removed": { "index": n, "name": m.name } }))
 }
 
 pub fn marker_set(c: &mut Ctx) -> Result<Value, Fail> {
-    let i = marker_at(c, num(c, "marker").unwrap())?;
+    let i = marker_at(c, need(c, "marker")?)?;
     let (nm, at) = (text(c, "name"), num(c, "at"));
     if nm.is_none() && at.is_none() {
         return Err(bad("give --name TEXT and/or --at SEC"));

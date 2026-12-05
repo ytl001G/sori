@@ -24,7 +24,7 @@ pub unsafe extern "C" fn sp_run(
     out: *mut f64,
 ) {
     let (fft, hann, len) = (
-        Fft::new(N, slice(table, 2 * N).to_vec()),
+        Fft::new(N, slice(table, 2 * N).to_vec()), // the transform keeps its own table (a few KB)
         slice(hann, N),
         (count - 1) * HOP + N,
     );

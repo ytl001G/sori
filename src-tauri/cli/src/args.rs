@@ -132,27 +132,27 @@ fn conv(k: &str, ty: Ty, v: &str) -> Result<Val, Fail> {
 }
 
 /// the parsed command line: positionals, their token indexes, flag values
-pub struct Parsed {
-    pub pos: Vec<String>,
+pub struct Parsed<'a> {
+    pub pos: Vec<&'a str>,
     pub at: Vec<usize>,
     pub o: HashMap<String, Val>,
 }
 
 /// tokens -> positionals and flag values; a flag not in the spec is an error (no verb ported here is `open` or has
 /// a bool flag)
-pub fn parse(tokens: &[String], spec: &[(&str, Ty)]) -> Result<Parsed, Fail> {
+pub fn parse<'a>(tokens: &'a [String], spec: &[(&str, Ty)]) -> Result<Parsed<'a>, Fail> {
     let mut p = Parsed { pos: vec![], at: vec![], o: HashMap::new() };
     let mut i = 0;
     while i < tokens.len() {
         let tk = &tokens[i];
         i += 1;
         if !tk.starts_with("--") || tk.encode_utf16().count() < 3 {
-            p.pos.push(tk.clone());
+            p.pos.push(tk);
             p.at.push(i - 1);
             continue;
         }
         let (k, mut v) = match tk[2..].split_once('=') {
-            Some((k, v)) => (k, Some(v.to_owned())),
+            Some((k, v)) => (k, Some(v)),
             None => (&tk[2..], None),
         };
         let Some(&(_, ty)) = spec.iter().find(|(n, _)| *n == k) else {
@@ -162,12 +162,12 @@ pub fn parse(tokens: &[String], spec: &[(&str, Ty)]) -> Result<Parsed, Fail> {
         };
         if v.is_none() {
             match tokens.get(i) {
-                Some(x) if !x.starts_with("--") => v = Some(x.clone()),
+                Some(x) if !x.starts_with("--") => v = Some(x.as_str()),
                 _ => return Err(bad(format!("--{k} needs a value"))),
             }
             i += 1;
         }
-        let val = conv(k, ty, v.as_deref().unwrap_or_default())?;
+        let val = conv(k, ty, v.unwrap_or_default())?;
         p.o.insert(k.to_owned(), val);
     }
     Ok(p)
@@ -202,10 +202,10 @@ mod tests {
 
     #[test]
     fn times_read_like_js() {
-        assert_eq!(sec("at", " 1:02:03 ").unwrap(), 3723.0);
-        assert_eq!(sec("at", "1:23.5").unwrap(), 83.5);
-        assert_eq!(sec("at", "0x10").unwrap(), 16.0);
-        assert!(sec("at", "1:60").unwrap_err().message.contains("up to 59"));
+        assert_eq!(sec("at", " 1:02:03 ").ok(), Some(3723.0));
+        assert_eq!(sec("at", "1:23.5").ok(), Some(83.5));
+        assert_eq!(sec("at", "0x10").ok(), Some(16.0));
+        assert!(sec("at", "1:60").is_err_and(|e| e.message.contains("up to 59")));
         assert!(sec("at", "1:2:3:4").is_err());
         assert!(sec("at", "").is_err());
         assert!(sec("at", "86400.1").is_err());

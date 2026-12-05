@@ -46,11 +46,11 @@ impl serde_json::ser::Formatter for JsFormatter {
 }
 
 /// JSON.stringify(value) for the shapes this crate writes.
-pub fn stringify<T: Serialize>(value: &T) -> Vec<u8> {
+pub fn stringify<T: Serialize>(value: &T) -> std::io::Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut ser = serde_json::Serializer::with_formatter(&mut out, JsFormatter);
-    value.serialize(&mut ser).expect("serializing to memory cannot fail");
-    out
+    value.serialize(&mut ser).map_err(std::io::Error::other)?;
+    Ok(out)
 }
 
 /// `!!x`
@@ -102,7 +102,7 @@ pub fn int(v: Option<&Value>) -> Option<i64> {
 pub fn string(v: Option<&Value>, def: &str) -> String {
     match v {
         None | Some(Value::Null) => def.into(),
-        Some(Value::String(s)) => s.clone(),
+        Some(Value::String(s)) => s.to_owned(),
         Some(Value::Number(n)) => n.as_f64().map_or_else(|| n.to_string(), number),
         Some(Value::Bool(b)) => b.to_string(),
         Some(Value::Array(_)) | Some(Value::Object(_)) => "[object Object]".into(), // shortcut: arrays join in JS

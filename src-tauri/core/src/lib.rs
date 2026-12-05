@@ -1,5 +1,6 @@
 //! Sori's file formats in Rust: the audio packing of .vproj v4 (`audiopack`), WAV export and reading (`wav`), and
 //! the .vproj container (`vproj`), written to give the same bytes as the JS app (src/core) for the same input.
+#![forbid(unsafe_code)] // plain file formats: nothing here needs memory checks turned off
 #![warn(clippy::too_many_lines)]
 
 pub mod audiopack;

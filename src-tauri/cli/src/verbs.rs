@@ -238,7 +238,7 @@ fn guess(argv: &[String]) -> Option<&'static str> {
     let bare = |n: &'static str| n.strip_prefix("live ").unwrap_or(n);
     [3, 2, 1].into_iter().find_map(|k| {
         let of: Vec<&str> = names.iter().copied().filter(|n| bare(n).split(' ').count() == k).collect();
-        let words = argv.iter().take(k).cloned().collect::<Vec<_>>().join(" ");
+        let words = argv[..k.min(argv.len())].join(" ");
         let hit = near(&words, &of.iter().map(|n| bare(n)).collect::<Vec<_>>())?;
         of.into_iter().find(|n| bare(n) == hit)
     })
@@ -247,19 +247,19 @@ fn guess(argv: &[String]) -> Option<&'static str> {
 /// the Node verb argv starts with (longest name first)
 pub fn verb_of(argv: &[String]) -> Option<&'static str> {
     [3, 2, 1].into_iter().find_map(|k| {
-        let words = argv.iter().take(k).cloned().collect::<Vec<_>>().join(" ");
+        let words = argv[..k.min(argv.len())].join(" ");
         ALL.iter().copied().find(|n| *n == words)
     })
 }
 
 pub fn unknown(argv: &[String]) -> Fail {
     let hint = guess(argv).map_or(String::new(), |g| format!("; did you mean \"{g}\"?"));
-    let said = argv.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
+    let said = argv[..argv.len().min(2)].join(" ");
     Fail::new("UNKNOWN_COMMAND", format!("unknown command \"{said}\"{hint} Run sori --help (or sori help COMMAND)"))
 }
 
 /// argv (after the verb name) -> the flags, or a BAD_ARG error with the verb's usage
-pub fn parse(v: &Verb, rest: &[String]) -> Result<Parsed, Fail> {
+pub fn parse<'a>(v: &Verb, rest: &'a [String]) -> Result<Parsed<'a>, Fail> {
     let check = || {
         let p = parse_flags(rest, v.flags)?;
         if p.pos.len() != 1 {

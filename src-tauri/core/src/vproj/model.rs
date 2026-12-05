@@ -21,6 +21,7 @@ pub struct Blob {
 
 impl Blob {
     pub(crate) fn of_file(data: &Arc<Vec<u8>>, at: usize, len: usize) -> Self {
+        // one more handle on the file's bytes (a count), so the blob is a range of them and nothing is copied
         Blob { data: data.clone(), at, len }
     }
 }
@@ -95,8 +96,8 @@ impl Source {
     }
     pub fn ch(&self) -> &[Vec<f32>] {
         self.ch.get_or_init(|| {
-            let p = self.packed.get().expect("a lazy source has its blob");
-            audiopack::unpack(&p.blob, self.channels, self.frames).unwrap_or_else(|_| {
+            let sound = self.packed.get().and_then(|p| audiopack::unpack(&p.blob, self.channels, self.frames).ok());
+            sound.unwrap_or_else(|| {
                 (0..self.channels).map(|_| audiopack::zeros(self.frames).unwrap_or_default()).collect()
             })
         })

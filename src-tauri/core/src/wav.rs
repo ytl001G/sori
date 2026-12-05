@@ -68,10 +68,12 @@ fn bad() -> Error {
     Error::Format("WAV 파일을 읽을 수 없어요".into())
 }
 fn u16_at(b: &[u8], i: usize) -> Result<u16> {
-    Ok(u16::from_le_bytes(b.get(i..i + 2).ok_or_else(bad)?.try_into().unwrap()))
+    let b = b.get(i..i + 2).ok_or_else(bad)?;
+    Ok(u16::from_le_bytes([b[0], b[1]]))
 }
 fn u32_at(b: &[u8], i: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(b.get(i..i + 4).ok_or_else(bad)?.try_into().unwrap()))
+    let b = b.get(i..i + 4).ok_or_else(bad)?;
+    Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 type Fmt = (u16, u16, u32, u16);

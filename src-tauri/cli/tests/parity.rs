@@ -2,59 +2,62 @@
 //! of them: the same stdout and exit code for every step, the same saved project (source ids aside: JS makes new
 //! ones on every load). Skipped with a note when node is missing.
 mod run;
-use run::{fixture, has_node, rewrite, same};
+use run::{fixture, has_node, rewrite, same, Res};
 use serde_json::json;
 
 const P: &str = "p.vproj";
-fn plain() -> Vec<(&'static str, Vec<u8>)> {
-    vec![(P, fixture("project.vproj"))]
+type Files = Vec<(&'static str, Vec<u8>)>;
+fn plain() -> Res<Files> {
+    Ok(vec![(P, fixture("project.vproj")?)])
 }
 /// an older or hand-edited file: missing colors and effects, values out of range, a name that is a number
-fn messy_plain() -> Vec<(&'static str, Vec<u8>)> {
-    let b = rewrite(&fixture("project.vproj"), |h| {
+fn messy_plain() -> Res<Files> {
+    let b = rewrite(&fixture("project.vproj")?, |h| {
         let t = &mut h["tracks"];
-        t[1].as_object_mut().unwrap().remove("color");
+        t[1].as_object_mut()?.remove("color");
         t[1]["name"] = json!("say \"hi\" 😀 \\ 영희");
         t[0]["fx"]["comp"]["ratio"] = json!(99);
-        t[0]["fx"].as_object_mut().unwrap().remove("eq");
+        t[0]["fx"].as_object_mut()?.remove("eq");
         t[0]["fx"]["reverb"]["on"] = json!("yes");
-        t.as_array_mut().unwrap().push(json!({ "name": "빈 트랙", "gain": "0.5", "pan": 7 }));
+        t.as_array_mut()?.push(json!({ "name": "빈 트랙", "gain": "0.5", "pan": 7 }));
         h["master"]["gainDb"] = json!("3");
         h["master"]["fx"]["limiter"]["drive"] = json!(-5);
-        h["markers"].as_array_mut().unwrap().push(json!({ "frame": 50, "name": 12345 }));
-    });
-    vec![(P, b)]
+        h["markers"].as_array_mut()?.push(json!({ "frame": 50, "name": 12345 }));
+        Some(())
+    })?;
+    Ok(vec![(P, b)])
 }
 /// a script with escapes, repeated and missing numbers, a character named with digits, looks under escaped names
-fn messy_script() -> Vec<(&'static str, Vec<u8>)> {
-    let b = rewrite(&fixture("script.vproj"), |h| {
+fn messy_script() -> Res<Files> {
+    let b = rewrite(&fixture("script.vproj")?, |h| {
         let s = &mut h["script"];
         s["lines"][0]["char"] = json!("  캐릭터\\[A\\]  ");
-        let chars = s["chars"].as_object_mut().unwrap();
-        let a = chars.shift_remove("캐릭터A").unwrap();
+        let chars = s["chars"].as_object_mut()?;
+        let a = chars.shift_remove("캐릭터A")?;
         chars.insert("캐릭터\\[A\\]".into(), a);
         chars.remove("캐릭터B");
         chars.insert("유령".into(), json!({ "color": "#123456" }));
-        let lines = s["lines"].as_array_mut().unwrap();
+        let lines = s["lines"].as_array_mut()?;
         lines.push(json!({ "char": "2", "num": 5, "text": "숫자 이름" }));
         lines.push(json!({ "char": "캐릭터B", "num": 1, "text": "중복 \\(괄호\\)", "memo": "  " }));
         lines.push(json!({ "char": "캐릭터B", "num": "0", "text": "영" }));
         lines.push(json!({ "char": "", "num": "1-01", "text": "이름 없음" }));
         lines.push(json!({ "char": "10", "num": " 007 ", "text": "x".repeat(2100) }));
         s["line"] = json!(9);
-    });
-    vec![(P, b)]
+        Some(())
+    })?;
+    Ok(vec![(P, b)])
 }
 
 #[test]
-fn reading_matches() {
+fn reading_matches() -> Res {
     if !has_node() {
-        return;
+        return Ok(());
     }
-    let mut files = plain();
-    files.push(("s.vproj", fixture("script.vproj")));
-    files.push(("old.vproj", fixture("legacy-v3.vproj")));
-    files.push(("thin.vproj", fixture("thin.vproj")));
+    let mut files = plain()?;
+    files.push(("s.vproj", fixture("script.vproj")?));
+    files.push(("old.vproj", fixture("legacy-v3.vproj")?));
+    files.push(("thin.vproj", fixture("thin.vproj")?));
     files.push(("notes.txt", b"not a project".to_vec()));
     let steps: &[&[&str]] = &[
         &["info", P],
@@ -75,15 +78,16 @@ fn reading_matches() {
         &["state"],
         &["clip"],
     ];
-    same("reading", &files, steps);
-    same("reading-messy", &messy_plain(), &[&["info", P]]);
-    same("reading-script", &messy_script(), &[&["script", "info", P]]);
+    same("reading", &files, steps)?;
+    same("reading-messy", &messy_plain()?, &[&["info", P]])?;
+    same("reading-script", &messy_script()?, &[&["script", "info", P]])?;
+    Ok(())
 }
 
 #[test]
-fn track_commands_match() {
+fn track_commands_match() -> Res {
     if !has_node() {
-        return;
+        return Ok(());
     }
     let steps: &[&[&str]] = &[
         &["track", "add", P, "--type", "voice", "--name", " \"따옴표\" 😀 보컬2 "],
@@ -118,16 +122,17 @@ fn track_commands_match() {
         &["tempo", P],
         &["info", P],
     ];
-    same("tracks", &plain(), steps);
+    same("tracks", &plain()?, steps)?;
     let steps: &[&[&str]] = &[&["track", "add", P], &["track", "add", P, "--type", "duplicate", "--track", "2"]];
-    same("tracks-messy", &messy_plain(), steps);
-    same("new", &plain(), &[&["new", "n.vproj", "--rate", "44100"], &["new", P], &["new", "m.vproj", "--rate", "1"]]);
+    same("tracks-messy", &messy_plain()?, steps)?;
+    same("new", &plain()?, &[&["new", "n.vproj", "--rate", "44100"], &["new", P], &["new", "m.vproj", "--rate", "1"]])?;
+    Ok(())
 }
 
 #[test]
-fn clip_and_range_commands_match() {
+fn clip_and_range_commands_match() -> Res {
     if !has_node() {
-        return;
+        return Ok(());
     }
     let steps: &[&[&str]] = &[
         &["clip", "set", P, "--track", "1", "--clip", "1", "--volume", "-6", "--fade-in", "0.5", "--fade-out", "99"],
@@ -154,14 +159,15 @@ fn clip_and_range_commands_match() {
         &["range", "keep", P, "--from", "0.015", "--to", "0.2", "--track", "트랙 2"],
         &["info", P],
     ];
-    same("clips", &plain(), steps);
-    same("clips-take-on-plain", &plain(), &[&["clip", "split", P, "--at", "0.05", "--take", "1"]]);
+    same("clips", &plain()?, steps)?;
+    same("clips-take-on-plain", &plain()?, &[&["clip", "split", P, "--at", "0.05", "--take", "1"]])?;
+    Ok(())
 }
 
 #[test]
-fn marker_commands_match() {
+fn marker_commands_match() -> Res {
     if !has_node() {
-        return;
+        return Ok(());
     }
     let steps: &[&[&str]] = &[
         &["marker", "add", P, "--at", "0.1"],
@@ -174,9 +180,10 @@ fn marker_commands_match() {
         &["marker", "remove", P, "--marker", "1"],
         &["info", P],
     ];
-    same("markers", &plain(), steps);
+    same("markers", &plain()?, steps)?;
     let steps: &[&[&str]] =
         &[&["tempo", P, "--bpm", "100"], &["marker", "add", P, "--at", "0.01", "--name", "x"], &["script", "info", P]];
-    same("script-saves", &messy_script(), steps);
-    same("script-plain", &[(P, fixture("script.vproj"))], &[&["marker", "add", P, "--at", "2"]]);
+    same("script-saves", &messy_script()?, steps)?;
+    same("script-plain", &[(P, fixture("script.vproj")?)], &[&["marker", "add", P, "--at", "2"]])?;
+    Ok(())
 }

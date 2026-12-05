@@ -5,7 +5,8 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+// a lock a panicking thread left (poisoned) still holds a whole map: it is used as it is
+use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -24,7 +25,12 @@ pub struct Live {
 
 impl Live {
     pub fn reply(&self, id: u64, res: Value) {
-        if let Some(done) = self.pending.lock().unwrap().remove(&id) {
+        if let Some(done) = self
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id)
+        {
             let _ = done.send(res);
         }
     }
@@ -39,11 +45,12 @@ fn name_file() -> Option<std::path::PathBuf> {
     )
 }
 
-// unpredictable, so another account cannot take the name first (the security model of pipe.js)
-fn random_id() -> String {
+// unpredictable, so another account cannot take the name first (the security model of pipe.js); None: the OS
+// gave no random bytes, and a guessable name would let another account answer for the app
+fn random_id() -> Option<String> {
     let mut b = [0u8; 16];
-    getrandom::fill(&mut b).expect("os random");
-    "sori-live-".to_string() + &b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+    getrandom::fill(&mut b).ok()?;
+    Some("sori-live-".to_string() + &b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
 /// whether a Sori already serves the pipe written down: the Electron build shares the data folder but not the
@@ -66,14 +73,17 @@ pub fn other_app() -> bool {
 
 pub fn serve(app: AppHandle) {
     let fixed = std::env::var("SORI_PIPE").ok();
-    let id = fixed.clone().unwrap_or_else(random_id);
+    let write_name = fixed.is_none();
+    let Some(id) = fixed.or_else(random_id) else {
+        return; // no live mode in this run
+    };
     let full = format!(r"\\.\pipe\{id}");
     tauri::async_runtime::spawn(async move {
         // could not listen: no live mode in this run
         let Ok(mut server) = ServerOptions::new().first_pipe_instance(true).create(&full) else {
             return;
         };
-        if let (None, Some(f)) = (fixed, name_file()) {
+        if let (true, Some(f)) = (write_name, name_file()) {
             let _ = f.parent().map(std::fs::create_dir_all);
             let _ = std::fs::write(f, &id); // not written: sori live answers NO_APP
         }
@@ -86,6 +96,7 @@ pub fn serve(app: AppHandle) {
             };
             let conn = std::mem::replace(&mut server, next);
             if connected {
+                // one more handle on the app (a count) for the task: it outlives this loop step
                 tauri::async_runtime::spawn(handle(conn, app.clone()));
             }
         }
@@ -101,7 +112,10 @@ async fn request(app: &AppHandle, req: Value) -> Value {
     let live = app.state::<Live>();
     let id = live.seq.fetch_add(1, Ordering::Relaxed) + 1;
     let (tx, rx) = oneshot::channel();
-    live.pending.lock().unwrap().insert(id, tx);
+    live.pending
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(id, tx);
     let left = req.get("deadline").and_then(Value::as_f64).map(late);
     if app.emit("sori:live", (id, req)).is_err() {
         return closed;
@@ -113,7 +127,10 @@ async fn request(app: &AppHandle, req: Value) -> Value {
     match tokio::time::timeout(left, rx).await {
         Ok(res) => res.unwrap_or(closed),
         Err(_) => {
-            live.pending.lock().unwrap().remove(&id);
+            live.pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&id);
             json!({ "ok": false, "error": "TIMEOUT", "message": "the app did not answer in time" })
         }
     }
@@ -138,7 +155,8 @@ async fn handle(mut conn: NamedPipeServer, app: AppHandle) {
             return;
         }
         if let Some(nl) = buf.iter().position(|&c| c == b'\n') {
-            break buf[..nl].to_vec();
+            buf.truncate(nl);
+            break buf;
         }
     };
     let req: Option<Value> = serde_json::from_slice(&line).ok();
@@ -156,7 +174,10 @@ async fn handle(mut conn: NamedPipeServer, app: AppHandle) {
     let mut out = serde_json::to_vec(&res).unwrap_or_default();
     out.push(b'\n');
     if conn.write_all(&out).await.is_ok() {
-        // the client reads the reply before the pipe closes (closing first can drop unread bytes)
+        // the client reads the reply before the pipe closes (closing first can drop unread bytes).
+        // unsafe: FlushFileBuffers is a raw Win32 call and tokio's pipe has no safe flush; waiting for the client to
+        // close first is no way out either (pipe.js and the CLI wait for this side to close). The handle is valid:
+        // `conn` lives until this await ends
         let h = std::os::windows::io::AsRawHandle::as_raw_handle(&conn) as isize;
         let _ = tauri::async_runtime::spawn_blocking(move || unsafe {
             let h = windows::Win32::Foundation::HANDLE(h as *mut _);

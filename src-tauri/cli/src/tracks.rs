@@ -2,7 +2,7 @@
 //! set, tempo; and script info (src/cli/lines.js).
 use crate::args::bad;
 use crate::fx::{clamp_fx, preset_value};
-use crate::project::{flag, make_track, name, num, text, track, Ctx};
+use crate::project::{flag, make_track, name, need, num, text, track, Ctx};
 use crate::summary::{describe, describe_script, master_info, track_info};
 use crate::Fail;
 use serde_json::{json, Value};
@@ -13,16 +13,20 @@ pub fn info(c: &mut Ctx) -> Result<Value, Fail> {
 }
 
 pub fn script_info(c: &mut Ctx) -> Result<Value, Fail> {
-    let mut v = json!({ "sampleRate": c.p.sample_rate, "master": master_info(&c.p) });
-    v.as_object_mut().unwrap().extend(describe_script(&c.p).as_object().cloned().unwrap_or_default());
-    Ok(v)
+    let mut v = serde_json::Map::new();
+    v.insert("sampleRate".into(), c.p.sample_rate.into());
+    v.insert("master".into(), master_info(&c.p));
+    if let Value::Object(script) = describe_script(&c.p) {
+        v.extend(script);
+    }
+    Ok(Value::Object(v))
 }
 
 pub fn new(c: &mut Ctx) -> Result<Value, Fail> {
     if c.file.exists() {
         return Err(Fail::new("EXISTS", format!("{} already exists", c.file.display())));
     }
-    c.p.sample_rate = text(c, "rate").map_or(48000, |r| r.parse().expect("a choice"));
+    c.p.sample_rate = text(c, "rate").and_then(|r| r.parse().ok()).unwrap_or(48000);
     Ok(json!({ "project": c.file.display().to_string(), "sampleRate": c.p.sample_rate }))
 }
 
@@ -35,8 +39,8 @@ fn fx_on(kind: &str, values: &[(&str, f64)]) -> Value {
 }
 fn preset_on(kind: &str, preset: &str) -> Value {
     let v = clamp_fx(kind, None);
-    let keys: Vec<String> = v.as_object().unwrap().keys().filter(|k| *k != "on").cloned().collect();
-    let values: Vec<(&str, f64)> = keys.iter().map(|k| (k.as_str(), preset_value(kind, preset, k))).collect();
+    let keys = v.as_object().into_iter().flat_map(|m| m.keys()).filter(|k| *k != "on");
+    let values: Vec<(&str, f64)> = keys.map(|k| (k.as_str(), preset_value(kind, preset, k))).collect();
     fx_on(kind, &values)
 }
 
@@ -49,24 +53,26 @@ fn typed(c: &mut Ctx, kind: &str) -> sori_core::vproj::Track {
     };
     let mut t = make_track(c, Some(n.into()));
     t.gain = crate::pow::gain(db);
-    let fx = t.fx.as_mut().unwrap();
-    if kind == "voice" {
-        fx["eq"] = preset_on("eq", "목소리 또렷하게");
-        fx["comp"] = preset_on("comp", "목소리 고르게");
-    } else if kind == "music" {
-        fx["eq"] = fx_on("eq", &[("mid", -3.0), ("midFreq", 2500.0)]);
+    match (t.fx.as_mut(), kind) {
+        (Some(fx), "voice") => {
+            fx["eq"] = preset_on("eq", "목소리 또렷하게");
+            fx["comp"] = preset_on("comp", "목소리 고르게");
+        }
+        (Some(fx), "music") => fx["eq"] = fx_on("eq", &[("mid", -3.0), ("midFreq", 2500.0)]),
+        _ => {}
     }
     t
 }
 
 pub fn add(c: &mut Ctx) -> Result<Value, Fail> {
-    let kind = text(c, "type").unwrap_or_else(|| "empty".into());
+    let kind = text(c, "type");
     let at = num(c, "track").map(|n| track(c, n)).transpose()?;
-    let mut t = match (kind.as_str(), at) {
+    let mut t = match (kind.as_deref().unwrap_or("empty"), at) {
         ("duplicate", None) => return Err(bad("duplicate needs --track N (the track to copy)")),
         ("duplicate", Some(i)) => {
             let fresh = make_track(c, None);
             let from = &c.p.tracks[i];
+            // a copy: a duplicated track is a second track with its own name, clips and effects
             sori_core::vproj::Track { color: fresh.color, name: format!("{} 복제", from.name), ..from.clone() }
         }
         ("empty", _) => make_track(c, None),
@@ -81,23 +87,22 @@ pub fn add(c: &mut Ctx) -> Result<Value, Fail> {
 }
 
 pub fn remove(c: &mut Ctx) -> Result<Value, Fail> {
-    let n = num(c, "track").unwrap();
+    let n = need(c, "track")?;
     let t = c.p.tracks.remove(track(c, n)?);
     Ok(json!({ "removed": { "index": n, "name": t.name } }))
 }
 
 pub fn move_(c: &mut Ctx) -> Result<Value, Fail> {
-    let i = track(c, num(c, "track").unwrap())?;
+    let i = track(c, need(c, "track")?)?;
     let t = c.p.tracks.remove(i);
-    let to = (num(c, "to").unwrap().min(c.p.tracks.len() as f64 + 1.0) - 1.0) as usize;
+    let to = (need(c, "to")?.min(c.p.tracks.len() as f64 + 1.0) - 1.0) as usize;
     c.p.tracks.insert(to, t);
     Ok(json!({ "track": track_info(&c.p, to) }))
 }
 
 /// the track header and mixer: name, volume (-60 dB = silent, max +6), pan; and the color, mute, solo
 pub fn set(c: &mut Ctx) -> Result<Value, Fail> {
-    let i = track(c, num(c, "track").unwrap())?;
-    let mut t = c.p.tracks[i].clone();
+    let i = track(c, need(c, "track")?)?;
     let name = text(c, "name").map(|n| name(&n)).transpose()?;
     let volume = num(c, "volume").map(|v| if v <= -60.0 { 0.0 } else { crate::pow::gain(v.min(6.0)) });
     let pan = num(c, "pan").map(|p| p.clamp(-1.0, 1.0));
@@ -109,13 +114,17 @@ pub fn set(c: &mut Ctx) -> Result<Value, Fail> {
     {
         return Err(bad("nothing to change: give --name, --volume, --pan, --mute, --solo or --color"));
     }
-    t.name = name.unwrap_or(t.name);
+    let t = &mut c.p.tracks[i];
+    if let Some(n) = name {
+        t.name = n;
+    }
     t.gain = volume.unwrap_or(t.gain);
     t.pan = pan.unwrap_or(t.pan);
-    t.color = color.or(t.color);
+    if color.is_some() {
+        t.color = color;
+    }
     t.mute = mute.unwrap_or(t.mute);
     t.solo = solo.unwrap_or(t.solo);
-    c.p.tracks[i] = t;
     Ok(json!({ "track": track_info(&c.p, i) }))
 }
 

@@ -31,7 +31,7 @@ pub fn read_head(bytes: &[u8]) -> Result<Head> {
     if &bytes[..4] != MAGIC {
         return Err(fail("Sori 프로젝트가 아니에요"));
     }
-    let u32_at = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+    let u32_at = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
     let ver = u32_at(4);
     if ver > VERSION {
         return Err(fail("더 새 버전의 Sori에서 만든 파일이에요. Sori를 업데이트하세요"));
@@ -67,7 +67,7 @@ pub fn read_sources(file: &Arc<Vec<u8>>, h: &Head, pool: Option<Pool>) -> Result
     if pooled && pool.is_none() {
         return Err(fail("백업 조각이라 Sori의 파일 > 백업에서 열기로만 열 수 있어요"));
     }
-    let list = h.meta["sources"].as_array().expect("checked by read_head");
+    let list = h.meta.get("sources").and_then(Value::as_array).ok_or_else(|| fail(DAMAGED_FILE))?;
     let ok = |m: &Value| {
         // more frames than a JS Float32Array holds (2^32 - 1) cannot be a Sori take: refused before any decode (a
         // source is decoded on first use, so a forged length must not get that far)
@@ -95,6 +95,7 @@ pub fn read_sources(file: &Arc<Vec<u8>>, h: &Head, pool: Option<Pool>) -> Result
         let s = match s {
             Some(s) => s,
             None => {
+                // a copy: the id is a key in two tables (the damaged ones, and every source below)
                 out.damaged.insert(id.clone());
                 silence(m, &id)?
             }
