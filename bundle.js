@@ -50,6 +50,29 @@ async function lgpl() {
   fs.copyFileSync(path.join(root, 'node_modules/@breezystack/lamejs/dist/lamejs.iife.js'), path.join(dir, 'lamejs.js'));
 }
 
+// build/web/: the page with the relative paths it uses (src/ui/index.html -> ../../build/), for the Tauri shell,
+// which embeds one folder in the exe (never the repo with node_modules; Tauri refuses a node_modules folder in it,
+// so the font named in base.css moves to fonts/)
+const FONT = 'node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2';
+function stageWeb() {
+  const web = path.join(out, 'web');
+  fs.rmSync(web, { recursive: true, force: true });
+  const copy = (from, to = from) => fs.cpSync(path.join(root, from), path.join(web, to), { recursive: true });
+  copy('src/ui/index.html');
+  copy('src/ui/styles');
+  for (const f of ['app.js', 'worker.js', 'worklets.js', 'icons.json', 'lgpl']) copy('build/' + f);
+  copy(FONT, 'fonts/PretendardVariable.woff2');
+  const edit = (f, from, to) => {
+    const p = path.join(web, f), text = fs.readFileSync(p, 'utf8');
+    if (!text.includes(from)) throw new Error(`stageWeb: '${from}' not in ${f}`);
+    fs.writeFileSync(p, text.replace(from, to));
+  };
+  edit('src/ui/styles/base.css', '../../../' + FONT, '../../../fonts/PretendardVariable.woff2');
+  // Tauri's IPC is a fetch to its ipc protocol
+  const csp = "default-src 'self' file:;";
+  edit('src/ui/index.html', csp, csp + " connect-src 'self' http://ipc.localhost;");
+}
+
 async function main() {
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'icons.json'), JSON.stringify(icons()));
@@ -64,6 +87,7 @@ async function main() {
   await esbuild.build({ ...common, entryPoints: { worker: 'src/core/worker.js' }, outdir: out,
     external: [...common.external, 'fs'], define: { 'process.env': '{}' },
     banner: { js: 'globalThis.SORI_BUNDLED = true;' } });
+  stageWeb();
 }
 
 main().catch((e) => { console.error(e.message); process.exit(1); });

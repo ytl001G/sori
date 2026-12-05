@@ -10,7 +10,9 @@
     "start": "node bundle.js && electron .",
     "test": "node test/standards.js && node test/run.js",
     "dist": "node bundle.js && electron-builder --win nsis",
-    "smoke": "node bundle.js && electron . --smoke"
+    "smoke": "node bundle.js && electron . --smoke",
+    "start:tauri": "tauri dev",
+    "smoke:tauri": "tauri build --debug --no-bundle && src-tauri\\target\\debug\\sori.exe --smoke"
   },
   "author": "",
   "license": "MIT",

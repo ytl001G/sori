@@ -1,0 +1,108 @@
+//! The window and its WebView2: the app page only (no navigation, no new windows, no browser keys like F5 or
+//! Alt+Left, no browser context menu), the mic allowed, a crashed page noted so the window closes without asking.
+use crate::shell::{outer, Shell};
+use std::sync::atomic::Ordering::Relaxed;
+use tauri::webview::NewWindowResponse;
+use tauri::window::Color;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{PermissionRequestedEventHandler, ProcessFailedEventHandler};
+use windows_core::Interface;
+
+// wry's own defaults are replaced by any list given, so they are repeated here (one --disable-features: a second
+// one would not add to the first). Loop playback and the metronome keep running when the window is covered or
+// minimized (Tauri's background_throttling is unsupported on Windows); audio may start without a click (Electron's
+// default)
+const ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+    --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling \
+    --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+const FAKE_MIC: &str = " --use-fake-device-for-media-stream --use-fake-ui-for-media-stream";
+
+pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let sh = app.state::<Shell>();
+    let script = format!(
+        "window.__SORI_BOOT = {};\n{}",
+        sh.boot(),
+        include_str!("../host.js")
+    );
+    let mut args = if sh.smoke.is_some() {
+        format!("{ARGS}{FAKE_MIC}")
+    } else {
+        ARGS.into()
+    };
+    if sh.hidden {
+        args += " --force-device-scale-factor=1"; // as Electron's offscreen window
+    }
+    let mut b = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("src/ui/index.html".into()))
+        .title("Sori")
+        .background_color(Color(0x0F, 0x17, 0x2A, 255))
+        .initialization_script(script)
+        .additional_browser_args(&args)
+        .browser_accelerator_keys(false)
+        .zoom_hotkeys_enabled(false)
+        // a file dropped outside the timeline must never replace the app page
+        .on_navigation(|u| u.host_str() == Some("tauri.localhost"))
+        .on_new_window(|_, _| NewWindowResponse::Deny);
+    if let Some(dir) = &sh.smoke {
+        b = b.data_directory(dir.join("webview")); // settings (localStorage) of a smoke run go with its temp folder
+    }
+    if sh.hidden {
+        // WebView2 has no offscreen mode and a hidden window gets no frames: shown off the screen, behind the
+        // others, never focused, not in the taskbar
+        b = b
+            .position(-32000.0, -32000.0)
+            .skip_taskbar(true)
+            .focused(false)
+            .always_on_bottom(true);
+    }
+    let win = b.build()?;
+    // Electron's sizes are the outer window's
+    win.set_size(outer(&win, 1400.0, 860.0))?;
+    win.set_min_size(Some(outer(&win, 900.0, 560.0)))?;
+    let hidden = sh.hidden;
+    let app2 = app.clone();
+    win.with_webview(move |wv| unsafe {
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            let _ = setup(&core, &app2, hidden);
+        }
+    })?;
+    Ok(win)
+}
+
+unsafe fn setup(core: &ICoreWebView2, app: &AppHandle, muted: bool) -> windows_core::Result<()> {
+    core.Settings()?.SetAreDefaultContextMenusEnabled(false)?;
+    let mut token = 0i64;
+    let allow = PermissionRequestedEventHandler::create(Box::new(|_, a| {
+        if let Some(a) = a {
+            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+            a.PermissionKind(&mut kind)?;
+            if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE {
+                a.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+            }
+        }
+        Ok(())
+    }));
+    core.add_PermissionRequested(&allow, &mut token)?;
+    let app = app.clone();
+    let failed = ProcessFailedEventHandler::create(Box::new(move |_, a| {
+        if let Some(a) = a {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            a.ProcessFailedKind(&mut kind)?;
+            let gone = [
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+            ];
+            if gone.contains(&kind) {
+                app.state::<Shell>().crashed.store(true, Relaxed);
+            }
+        }
+        Ok(())
+    }));
+    core.add_ProcessFailed(&failed, &mut token)?;
+    if muted {
+        // the AudioContext keeps running, nothing reaches the speakers
+        core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
+    }
+    Ok(())
+}

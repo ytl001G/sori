@@ -4,3 +4,5 @@
 /.claude/
 /private/
 /CLAUDE.md
+/src-tauri/target/
+/src-tauri/gen/

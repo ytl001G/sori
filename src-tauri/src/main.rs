@@ -1,0 +1,132 @@
+//! Sori's Tauri shell: the same page (build/web, staged by bundle.js) and the same window.soriHost contract as the
+//! Electron shell (main.js + preload.js; docs/architecture.md "Host contract"). host.js builds soriHost on top of
+//! the commands here. `--smoke` runs the page's self-test with a temp data folder and its own live pipe.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod dialog;
+mod disk;
+mod live;
+mod shell;
+mod webview;
+
+use serde_json::{json, Value};
+use shell::Shell;
+use std::sync::atomic::Ordering::Relaxed;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+
+// the page and Rust share one error shape: { message, code }
+fn msg(m: impl Into<String>) -> Value {
+    json!({ "message": m.into(), "code": null })
+}
+
+#[tauri::command]
+async fn host_invoke(
+    win: WebviewWindow,
+    sh: State<'_, Shell>,
+    ch: String,
+    args: Vec<Value>,
+) -> Result<Value, Value> {
+    let a0 = args.first().cloned().unwrap_or(Value::Null);
+    Ok(match ch.as_str() {
+        "open-dialog" => dialog::open(&win, &a0).await,
+        "save-dialog" => dialog::save(&win, &a0).await,
+        "user-data" => json!(sh.data.to_string_lossy()),
+        "start-file" => json!(sh.take_start_file()),
+        "zoom" => {
+            win.set_zoom(a0.as_f64().unwrap_or(1.0))
+                .map_err(|e| msg(e.to_string()))?;
+            Value::Null
+        }
+        "win" | "resize" | "cli-run" if sh.smoke.is_some() => {
+            shell::smoke_invoke(&win, &ch, &args).await?
+        }
+        // capture (screenshots for SORI_SHOTS) is Electron-only for now
+        _ => return Err(msg(format!("No handler registered for '{ch}'"))),
+    })
+}
+
+#[tauri::command]
+fn host_send(
+    app: AppHandle,
+    win: WebviewWindow,
+    sh: State<'_, Shell>,
+    ch: String,
+    args: Vec<Value>,
+) {
+    let flag = |i: usize| args.get(i).and_then(Value::as_bool).unwrap_or(false);
+    let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or("");
+    let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::Null);
+    match ch.as_str() {
+        "set-dirty" => sh.dirty.store(flag(0), Relaxed),
+        "recovery" => sh.recovering.store(flag(0), Relaxed),
+        "close-now" => {
+            sh.closing.store(true, Relaxed);
+            let _ = win.close();
+        }
+        "live-reply" => app
+            .state::<live::Live>()
+            .reply(arg(0).as_u64().unwrap_or(0), arg(1)),
+        "toggle-devtools" if win.is_devtools_open() => win.close_devtools(),
+        "toggle-devtools" => win.open_devtools(),
+        "smoke-done" => shell::smoke_done(&app, flag(0), text(1)),
+        "log" if sh.smoke.is_some() => println!("[renderer] {}", text(0)),
+        _ => {}
+    }
+}
+
+fn main() {
+    let sh = Shell::new();
+    let smoke = sh.smoke.is_some();
+    let mut b = tauri::Builder::default();
+    if !smoke {
+        // one window per user: two would overwrite each other's autosave. A second start only hands its .vproj over
+        b = b.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            app.state::<Shell>().second_instance(app, &argv, &cwd);
+        }));
+    }
+    b.plugin(tauri_plugin_dialog::init())
+        .manage(sh)
+        .manage(live::Live::default())
+        .invoke_handler(tauri::generate_handler![
+            host_invoke,
+            host_send,
+            disk::disk_read,
+            disk::disk_read_range,
+            disk::disk_write_file,
+            disk::disk_write_atomic,
+            disk::disk_op,
+        ])
+        .setup(move |app| {
+            let win = webview::create(app.handle())?;
+            shell::guard_close(&win);
+            live::serve(app.handle().clone());
+            if smoke {
+                // the whole run takes 2-3 min on a slow machine; this only catches a step that hangs
+                let app = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(300));
+                    println!("smoke timeout");
+                    shell::exit(&app, 1);
+                });
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("tauri")
+        .run(move |_, e| {
+            // smoke leaves through shell::exit, which removes its data folder once the window is gone
+            if let (
+                true,
+                tauri::RunEvent::ExitRequested {
+                    api, code: None, ..
+                },
+            ) = (smoke, e)
+            {
+                api.prevent_exit();
+            }
+        });
+}
+
+pub(crate) fn emit(app: &AppHandle, ch: &str, payload: impl serde::Serialize + Clone) {
+    let _ = app.emit(&format!("sori:{ch}"), payload);
+}

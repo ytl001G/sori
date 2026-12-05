@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sori",
+  "version": "0.4.0",
+  "identifier": "local.sori.editor",
+  "build": {
+    "beforeDevCommand": "node bundle.js",
+    "beforeBuildCommand": "node bundle.js",
+    "frontendDist": "../build/web"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "fileAssociations": [{ "ext": ["vproj"], "name": "Sori Project" }]
+  }
+}
