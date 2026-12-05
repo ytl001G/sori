@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The app page: Tauri's events (window.soriHost.on); every other door is an app command",
+  "windows": ["main"],
+  "permissions": ["core:event:default"]
+}

@@ -22,7 +22,7 @@
 |---|---|
 | `electron`, `electron-builder` (dev) | app runtime, Windows installer |
 | `esbuild` (dev) | bundles the screen into one file: a page without Node (Tauri's WebView2) cannot `require` source files; packages stay external, so the LGPL ones (soundtouchjs, lamejs) remain separate replaceable files |
-| `@tauri-apps/cli` (dev) | the Tauri command line, for the planned move from Electron to Tauri (same screen in WebView2, a Rust shell in place of main.js: a far smaller installer); not used by the app yet |
+| `@tauri-apps/cli` (dev) | the Tauri command line, for the planned move from Electron to Tauri (same screen in WebView2, a Rust shell in place of main.js: a far smaller installer): builds and runs `src-tauri/` (`npm run start:tauri`, `smoke:tauri`); Electron stays the release shell |
 | `acorn` (dev) | parses JS for the size-limit check (`test/standards.js`): function lengths need real parsing (regex counting breaks on strings, regexes and template literals); no dependencies of its own |
 | `@breezystack/lamejs` | MP3 encoding (Chromium cannot encode MP3). Required by file path `dist/lamejs.js` (ESM via require(esm)); the CJS entry exports nothing and "exports" blocks the subpath |
 | `soundtouchjs` | tempo change without pitch change and vice versa (WSOLA + rate transposer) |
@@ -31,6 +31,7 @@
 | `@phosphor-icons/core` | icon SVGs (UI UX Pro Max icon pick), inlined at startup |
 | `pretendard` | bundled UI font (Inter-based with Hangul), offline |
 | crates of `src-tauri/core` (Rust, not shipped yet) | `serde` + `serde_json` (`preserve_order`: effect settings keep their key order when saved again; `float_roundtrip`: numbers read back exactly), `sha1_smol` (the blobs' sha1, no dependencies); reasons and licenses in `src-tauri/core/README.md` |
+| crates of the Tauri shell `src-tauri/` (sori-app, not shipped yet) | `tauri` + `tauri-build` (the shell; feature `devtools`: 개발자 도구 as in Electron), `tauri-plugin-dialog` (open/save dialogs with Electron's options), `tauri-plugin-single-instance` (one window per user, a second start hands over its .vproj), `webview2-com` + `windows` + `windows-core` (WebView2 calls Tauri has no API for: mic permission, crashed page, mute, no browser context menu; the pipe's FlushFileBuffers; versions pinned to wry's), `tokio` (`net`: the named pipe of sori live; `process`: the CLI child in smoke runs; already Tauri's runtime), `getrandom` (the live pipe's unguessable name), `serde` + `serde_json`. Licenses in THIRD_PARTY_NOTICES.md |
 | crates of `src-tauri/cli` (Rust, not shipped yet) | none new: `sori-core` (path) and `serde_json` (already in sori-core; the answers are built as JSON with the same key order). The argument parser is a hand port of `src/core/args.js` (the same error messages; clap would word them its own way) |
 
 The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`net`) and the hidden window
@@ -41,7 +42,10 @@ The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`ne
 bundle.js               builds build/ (git-ignored): app.js (the screen) and worker.js (workers.js) bundles, a copy of
                         worklets.js, icons.json (the Phosphor SVGs the screen names: data-icon="…", icon: '…'),
                         lgpl/ (soundtouchjs and lamejs as their own replaceable files: <script> in the page,
-                        importScripts in the bundled worker; globals SoundTouchLib and lamejs)
+                        importScripts in the bundled worker; globals SoundTouchLib and lamejs); web/ for the Tauri
+                        shell: index.html, styles/, the bundles and the font at the relative paths the page uses
+                        (the font under fonts/: Tauri refuses a node_modules folder; the staged CSP also allows
+                        Tauri's IPC, connect-src http://ipc.localhost)
 preload.js              hands the page window.soriHost (see Stack); --smoke only: sync fs and the CLI run in main
 main.js                 Electron main: window, single instance, dialogs + user-data path (IPC), close guard,
                         removes the autosave and its sound folder on a normal close; --smoke: temp userData + fake
@@ -49,6 +53,16 @@ main.js                 Electron main: window, single instance, dialogs + user-d
                         sori live pipe -> window; --cli=<dir>: hidden window for one CLI job (no lock, temp userData);
                         a .vproj argument (double-click): `start-file` (asked once after crash recovery) or
                         `open-path` to the running window (second-instance) -> openProject
+src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ and cli/; Electron stays the release
+                        shell): the same page (build/web, embedded in the exe) and the same window.soriHost as
+                        preload.js + main.js. host.js (init script) builds soriHost on Tauri's invoke and events;
+                        src/main.rs host_invoke / host_send (the channels of the contract), shell.rs (close guard,
+                        start file + second start, data folder %APPDATA%\Sori as Electron's userData, smoke doors),
+                        webview.rs (window; WebView2: browser args, mic allowed, no navigation, no browser keys or
+                        context menu, crashed page noted), dialog.rs (Electron's dialog options), disk.rs (core/disk
+                        ops: Node error codes, raw bytes both ways, writeAtomic = sori-core safewrite), live.rs (the
+                        sori live pipe, pipe.js's framing and names). --smoke: temp data + WebView2 folder, fake mic,
+                        own pipe, scale 1, off screen behind other windows (SORI_SHOW=1 shows it); capture not done
 src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
                         export/read and .vproj load/save giving the same bytes as src/core (parity tests against
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
@@ -197,7 +211,8 @@ Requires point down only: `ui -> audio -> core`, `cli -> audio -> core` (cli is 
 `cli/pipe`). Views (`timeline`, `panels/`, `menus`) read state and call commands.
 
 ## Host contract (window.soriHost)
-What a shell hands the page (Electron: preload.js + main.js; Tauri: the same shape). src/ui/host.js is its only user.
+What a shell hands the page (Electron: preload.js + main.js; Tauri: src-tauri/host.js + src-tauri/src, the same
+shape; `capture` is Electron-only so far). src/ui/host.js is its only user.
 Errors keep `e.code` (Node's names: ENOENT, EBUSY...).
 - `invoke(ch, ...a)` -> Promise:
   - `open-dialog` (opts) -> `{ canceled, filePaths }`; opts as Electron: `title`, `properties` (openFile,
