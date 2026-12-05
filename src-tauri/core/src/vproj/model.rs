@@ -7,19 +7,57 @@ use crate::audiopack;
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 use std::fmt;
+use std::ops::Deref;
 use std::sync::{Arc, OnceLock};
+
+/// Packed sound bytes: a range of a loaded file's bytes, shared (a 60 min take is not copied out of its file), or
+/// bytes of their own (a new pack, a pool file).
+#[derive(Clone)]
+pub struct Blob {
+    data: Arc<Vec<u8>>,
+    at: usize,
+    len: usize,
+}
+
+impl Blob {
+    pub(crate) fn of_file(data: &Arc<Vec<u8>>, at: usize, len: usize) -> Self {
+        Blob { data: data.clone(), at, len }
+    }
+}
+impl From<Vec<u8>> for Blob {
+    fn from(v: Vec<u8>) -> Self {
+        let len = v.len();
+        Blob { data: Arc::new(v), at: 0, len }
+    }
+}
+impl Deref for Blob {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.data[self.at..self.at + self.len]
+    }
+}
+impl PartialEq for Blob {
+    fn eq(&self, o: &Self) -> bool {
+        **self == **o
+    }
+}
+impl fmt::Debug for Blob {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Blob({} bytes)", self.len)
+    }
+}
 
 /// A source's packed blob (audiopack) and its sha1, as saved.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Packed {
-    pub blob: Vec<u8>,
+    pub blob: Blob,
     pub hash: String,
 }
 
 impl Packed {
     pub fn of(blob: Vec<u8>) -> Self {
         let hash = sha1(&blob);
-        Packed { blob, hash }
+        Packed { blob: blob.into(), hash }
     }
 }
 
@@ -28,35 +66,50 @@ pub(crate) fn sha1(b: &[u8]) -> String {
 }
 
 /// Sound that never changes (Invariant 1): 1 or 2 channels of equal length. Packed once, on first save; a loaded
-/// source keeps its file's blob, so saving it again writes the same bytes.
+/// source keeps its file's blob, so saving it again writes the same bytes. A loaded source whose hash checked out
+/// is decoded on first use (as the JS app): file commands that never touch samples never decode a 60 min take.
 pub struct Source {
     id: String,
-    ch: Vec<Vec<f32>>,
+    channels: usize,
+    frames: usize,
+    ch: OnceLock<Vec<Vec<f32>>>,
     packed: OnceLock<Packed>,
 }
 
 impl Source {
     pub fn new(id: impl Into<String>, ch: Vec<Vec<f32>>) -> Self {
-        Source { id: id.into(), ch, packed: OnceLock::new() }
+        let (channels, frames) = (ch.len(), ch.first().map_or(0, Vec::len));
+        Source { id: id.into(), channels, frames, ch: OnceLock::from(ch), packed: OnceLock::new() }
     }
     pub(crate) fn with_packed(id: String, ch: Vec<Vec<f32>>, p: Packed) -> Self {
-        Source { id, ch, packed: OnceLock::from(p) }
+        let s = Source::new(id, ch);
+        let _ = s.packed.set(p);
+        s
+    }
+    /// decoded on first ch(); a blob that does not unpack then gives silence (its hash matched the file's)
+    pub(crate) fn lazy(id: String, channels: usize, frames: usize, p: Packed) -> Self {
+        Source { id, channels, frames, ch: OnceLock::new(), packed: OnceLock::from(p) }
     }
     pub fn id(&self) -> &str {
         &self.id
     }
     pub fn ch(&self) -> &[Vec<f32>] {
-        &self.ch
+        self.ch.get_or_init(|| {
+            let p = self.packed.get().expect("a lazy source has its blob");
+            audiopack::unpack(&p.blob, self.channels, self.frames).unwrap_or_else(|_| {
+                (0..self.channels).map(|_| audiopack::zeros(self.frames).unwrap_or_default()).collect()
+            })
+        })
     }
     pub fn channels(&self) -> usize {
-        self.ch.len()
+        self.channels
     }
     pub fn frames(&self) -> usize {
-        self.ch.first().map_or(0, Vec::len)
+        self.frames
     }
     /// the blob saves write (packed now if this source has none yet)
     pub fn packed(&self) -> &Packed {
-        self.packed.get_or_init(|| Packed::of(audiopack::pack(&self.ch)))
+        self.packed.get_or_init(|| Packed::of(audiopack::pack(self.ch())))
     }
 }
 

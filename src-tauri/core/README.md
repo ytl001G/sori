@@ -27,8 +27,12 @@ sines at non-whole periods, a seeded noise burst, edge values). Run it again aft
   same project as the JS fixture. Skipped with a note when `node` is missing.
 
 What the Rust loader does not do (the JS loader does it when it opens a file Rust saved): clamp effect and master
-settings (fxparams.js), clean script text (unescape, trim, length cuts) and renumber lines. It decodes every source
-on load (JS decodes on first use).
+settings (fxparams.js), clean script text (unescape, trim, length cuts) and renumber lines.
+
+Loading keeps the file's bytes and each source's blob is a range of them; a source whose hash checks out is
+decoded on first use (as JS), so `sori info` on a 60 min stereo take peaks at the file's size (765 MB, 1.7 s; it
+was 2.0 GB, 6.8 s decoding all). An old file's source (no hash) is still decoded on load: unpacking is its only
+check. A length over 2^32 - 1 frames (more than a JS Float32Array holds) is refused at load.
 
 ## Dependencies
 

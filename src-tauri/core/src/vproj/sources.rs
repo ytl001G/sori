@@ -1,5 +1,5 @@
 //! The .vproj header and the sound part of a load (fileio.js readHead / readSources / blobFrom / packedSource).
-use super::model::{sha1, Packed, Source};
+use super::model::{sha1, Blob, Packed, Source};
 use crate::{audiopack, js, Error, Result};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -62,19 +62,23 @@ pub struct Sources {
     pub damaged: HashSet<String>,
 }
 
-pub fn read_sources(bytes: &[u8], h: &Head, pool: Option<Pool>) -> Result<Sources> {
+pub fn read_sources(file: &Arc<Vec<u8>>, h: &Head, pool: Option<Pool>) -> Result<Sources> {
     let pooled = js::truthy(h.meta.get("pool"));
     if pooled && pool.is_none() {
         return Err(fail("백업 조각이라 Sori의 파일 > 백업에서 열기로만 열 수 있어요"));
     }
     let list = h.meta["sources"].as_array().expect("checked by read_head");
     let ok = |m: &Value| {
-        js::int(m.get("length")).is_some_and(|n| n >= 1) && matches!(js::int(m.get("channels")), Some(1 | 2))
+        // more frames than a JS Float32Array holds (2^32 - 1) cannot be a Sori take: refused before any decode (a
+        // source is decoded on first use, so a forged length must not get that far)
+        js::int(m.get("length")).is_some_and(|n| (1..=u32::MAX as i64).contains(&n))
+            && matches!(js::int(m.get("channels")), Some(1 | 2))
     };
     if !list.iter().all(ok) {
         return Err(fail(BAD_SOUND));
     }
-    let data = &bytes[h.data_start.min(bytes.len())..];
+    let start = h.data_start.min(file.len());
+    let data = &file[start..];
     let mut out = Sources { by_id: HashMap::new(), damaged: HashSet::new() };
     let mut off = Some(0i64);
     for m in list {
@@ -84,7 +88,7 @@ pub fn read_sources(bytes: &[u8], h: &Head, pool: Option<Pool>) -> Result<Source
         off = off.zip(js::int(m.get("size"))).and_then(|(a, b)| a.checked_add(b));
         let id = js::string(m.get("id"), "undefined");
         let s = if h.ver >= 4 {
-            packed_source(data, m, pool.filter(|_| pooled), &id)?
+            packed_source(file, start, m, pool.filter(|_| pooled), &id)?
         } else {
             Some(raw_source(data, m, &id)?)
         };
@@ -122,36 +126,36 @@ fn raw_source(data: &[u8], m: &Value, id: &str) -> Result<Source> {
 }
 
 /// v4: a packed blob in the file, or in the backup pool; Ok(None) = missing, or not its hash
-fn blob_from(data: &[u8], m: &Value, pool: Option<Pool>) -> Result<Option<Vec<u8>>> {
+fn blob_from(file: &Arc<Vec<u8>>, start: usize, m: &Value, pool: Option<Pool>) -> Result<Option<Blob>> {
     let hash = m.get("hash");
     if let Some(pool) = pool {
         let h = hash.and_then(Value::as_str).unwrap_or("");
         if h.len() != 40 || !h.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
             return Err(fail(BAD_SOUND)); // checked before any read: a forged hash never reaches the pool
         }
-        return Ok(pool(h).filter(|b| sha1(b) == h));
+        return Ok(pool(h).filter(|b| sha1(b) == h).map(Blob::from));
     }
     let (at, size) = (js::int(m.get("byteOffset")), js::int(m.get("size")));
     let range = at.zip(size).filter(|&(a, s)| a >= 0 && s >= 1).map(|(a, s)| a as usize..(a + s) as usize);
-    let range = range.filter(|r| r.end <= data.len()).ok_or_else(|| fail(BAD_SOUND))?;
-    let blob = &data[range];
-    let fine = hash.is_none_or(|h| h.as_str() == Some(sha1(blob).as_str()));
-    Ok(fine.then(|| blob.to_vec()))
+    let range = range.filter(|r| r.end <= file.len() - start).ok_or_else(|| fail(BAD_SOUND))?;
+    let blob = Blob::of_file(file, start + range.start, range.len());
+    let fine = hash.is_none_or(|h| h.as_str() == Some(sha1(&blob).as_str()));
+    Ok(fine.then_some(blob))
 }
 
-/// 손상된 테이크만 무음: None when the blob is damaged (wrong hash, or it does not unpack).
-/// shortcut: decodes every source now (JS decodes a hash-checked one on first use); make it lazy for long projects
-fn packed_source(data: &[u8], m: &Value, pool: Option<Pool>, id: &str) -> Result<Option<Source>> {
-    let Some(blob) = blob_from(data, m, pool)? else {
+/// 손상된 테이크만 무음: None when the blob is damaged (wrong hash, or an old file's blob that does not unpack). A
+/// blob whose hash checked out is decoded on first use, as the JS app (Source::lazy)
+fn packed_source(file: &Arc<Vec<u8>>, start: usize, m: &Value, pool: Option<Pool>, id: &str) -> Result<Option<Source>> {
+    let Some(blob) = blob_from(file, start, m, pool)? else {
         return Ok(None);
     };
     let (c, n) = dims(m);
+    if let Some(h) = m.get("hash").and_then(Value::as_str) {
+        return Ok(Some(Source::lazy(id.to_owned(), c, n, Packed { hash: h.to_owned(), blob })));
+    }
+    // old files: no hash in the file, so the only check is that it unpacks
     let Ok(ch) = audiopack::unpack(&blob, c, n) else {
         return Ok(None);
     };
-    let packed = match m.get("hash").and_then(Value::as_str) {
-        Some(h) => Packed { hash: h.to_owned(), blob },
-        None => Packed::of(blob), // old files: no hash in the file
-    };
-    Ok(Some(Source::with_packed(id.to_owned(), ch, packed)))
+    Ok(Some(Source::with_packed(id.to_owned(), ch, Packed { hash: sha1(&blob), blob })))
 }

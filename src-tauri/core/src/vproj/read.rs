@@ -123,8 +123,14 @@ fn damaged_labels(tracks: &[Track], script: Option<&Script>, src: &Sources) -> V
 
 /// A .vproj's bytes to a project; `pool` gives a backup's sound (자동 백업).
 pub fn load(bytes: &[u8], pool: Option<Pool>) -> Result<Project> {
-    let h = read_head(bytes)?;
-    let src = read_sources(bytes, &h, pool)?;
+    load_owned(bytes.to_vec(), pool)
+}
+
+/// load, keeping the file's bytes: the sources' blobs are ranges of them (not copied out)
+pub fn load_owned(bytes: Vec<u8>, pool: Option<Pool>) -> Result<Project> {
+    let file = std::sync::Arc::new(bytes);
+    let h = read_head(&file)?;
+    let src = read_sources(&file, &h, pool)?;
     let m = &h.meta;
     let tracks = m["tracks"].as_array().expect("checked by read_head");
     let tracks: Vec<Track> = tracks.iter().map(|t| read_track(&src, t)).collect::<Result<_>>()?;

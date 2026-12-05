@@ -84,7 +84,7 @@ pub fn load(file: &Path) -> Result<(Project, usize, Stamp), Fail> {
         let why = if none { "does not exist".into() } else { e.to_string() };
         Fail::new(if none { "NO_FILE" } else { "READ_FAILED" }, format!("{}: {why}", file.display()))
     })?;
-    let mut p = vproj::load(&bytes, None).map_err(|e| Fail::new("BAD_PROJECT", e.to_string()))?;
+    let mut p = vproj::load_owned(bytes, None).map_err(|e| Fail::new("BAD_PROJECT", e.to_string()))?;
     let made = normalize(&mut p);
     Ok((p, made, stamp))
 }

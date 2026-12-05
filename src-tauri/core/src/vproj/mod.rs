@@ -7,8 +7,8 @@ mod read;
 mod sources;
 mod write;
 
-pub use model::{Clip, Line, Marker, Packed, Project, Script, Source, Track};
-pub use read::load;
+pub use model::{Blob, Clip, Line, Marker, Packed, Project, Script, Source, Track};
+pub use read::{load, load_owned};
 pub use sources::Pool;
 pub use write::{save_project, save_thin};
 
@@ -16,7 +16,7 @@ use std::path::Path;
 
 /// Reads a .vproj file (not a backup piece: those need `load` with a pool).
 pub fn open(path: &Path) -> crate::Result<Project> {
-    load(&std::fs::read(path)?, None)
+    load_owned(std::fs::read(path)?, None)
 }
 
 /// Saves the project to `path` atomically (temp file, fsync, rename).
