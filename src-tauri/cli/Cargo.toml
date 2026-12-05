@@ -1,0 +1,15 @@
+[package]
+name = "sori-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "sori: the file commands of the AI command line that need no audio (a port of src/cli) on sori-core"
+publish = false
+
+[[bin]]
+name = "sori"
+path = "src/main.rs"
+
+[dependencies]
+sori-core = { path = "../core" }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

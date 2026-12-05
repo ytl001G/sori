@@ -31,6 +31,7 @@
 | `@phosphor-icons/core` | icon SVGs (UI UX Pro Max icon pick), inlined at startup |
 | `pretendard` | bundled UI font (Inter-based with Hangul), offline |
 | crates of `src-tauri/core` (Rust, not shipped yet) | `serde` + `serde_json` (`preserve_order`: effect settings keep their key order when saved again; `float_roundtrip`: numbers read back exactly), `sha1_smol` (the blobs' sha1, no dependencies); reasons and licenses in `src-tauri/core/README.md` |
+| crates of `src-tauri/cli` (Rust, not shipped yet) | none new: `sori-core` (path) and `serde_json` (already in sori-core; the answers are built as JSON with the same key order). The argument parser is a hand port of `src/core/args.js` (the same error messages; clap would word them its own way) |
 
 The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`net`) and the hidden window
 (`child_process` + the Electron binary already installed) are all built in.
@@ -51,6 +52,14 @@ main.js                 Electron main: window, single instance, dialogs + user-d
 src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
                         export/read and .vproj load/save giving the same bytes as src/core (parity tests against
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
+src-tauri/cli/          Rust binary `sori` (crate sori-cli, on sori-core): the file commands of src/cli that need no
+                        audio (info, new, track add/remove/move/set, tempo, clip move/delete/split/set/trim, range
+                        delete/keep/insert, marker add/remove/set, script info) with the Node CLI's JSON, error codes
+                        and saved bytes; what needs audio, the app (live, a project open there), batch, help and the
+                        takes of a script project answer NODE_ONLY. Ports of the JS rules it needs: args.js parsing,
+                        fxparams clamps and presets, the loader's normalizing (colors, effects, script texts and
+                        numbers), edit.js clip ops, V8's fdlibm pow (dB gains to the bit). tests/parity.rs runs both
+                        CLIs on copies of the sori-core fixtures (and damaged versions) and compares stdout and files
 src/core/  (plain Node, no DOM / AudioContext)
   state.js              project, selection, view, ui panels, history (undo/redo), dirty flag
   edit.js               pure edit ops on clips (split, ripple delete, insert, trim, merge, regions, fades, remapFrame)
