@@ -41,7 +41,12 @@ async fn host_invoke(
         "win" | "resize" | "cli-run" if sh.smoke.is_some() => {
             shell::smoke_invoke(&win, &ch, &args).await?
         }
-        // capture (screenshots for SORI_SHOTS) is Electron-only for now
+        "capture" if sh.smoke.is_some() => {
+            shared::capture(&win, a0.as_str().unwrap_or("").into())
+                .await
+                .map_err(msg)?;
+            Value::Null
+        }
         _ => return Err(msg(format!("No handler registered for '{ch}'"))),
     })
 }

@@ -66,7 +66,7 @@ src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ 
                         ~340 MB/s, Electron's IPC ~140-180; SORI_DISK=<file> in smoke measures it), live.rs (the
                         sori live pipe, pipe.js's framing and names). --smoke: temp data + WebView2 folder, fake mic,
                         own pipe, scale 1.5 (SORI_SCALE; Electron's smoke covers 1), off screen at the bottom of the
-                        window stack and never activated (WS_EX_NOACTIVATE; SORI_SHOW=1 shows it); capture not done
+                        window stack and never activated (WS_EX_NOACTIVATE; SORI_SHOW=1 shows it); capture = WebView2 CapturePreview
 src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
                         export/read and .vproj load/save giving the same bytes as src/core (parity tests against
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
@@ -221,7 +221,7 @@ Requires point down only: `ui -> audio -> core`, `cli -> audio -> core` (cli is 
 
 ## Host contract (window.soriHost)
 What a shell hands the page (Electron: preload.js + main.js; Tauri: src-tauri/host.js + src-tauri/src, the same
-shape; `capture` is Electron-only so far). src/ui/host.js is its only user.
+shape). src/ui/host.js is its only user.
 Errors keep `e.code` (Node's names: ENOENT, EBUSY...).
 - `invoke(ch, ...a)` -> Promise:
   - `open-dialog` (opts) -> `{ canceled, filePaths }`; opts as Electron: `title`, `properties` (openFile,

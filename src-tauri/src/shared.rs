@@ -1,6 +1,7 @@
 //! File reads to the page through WebView2 shared memory. Tauri's IPC body on Windows moved 200 MB at 44-70 MB/s
 //! (a custom-protocol stream; release build no faster), a third of Electron's; a shared buffer is one copy on each
 //! side. The page (host.js) takes the buffer on 'sharedbufferreceived' by its id, copies it out and releases it.
+//! Also the smoke run's screenshots (capture): WebView2's CapturePreview straight to a PNG file.
 use crate::disk::{bad, read_bytes, Res};
 use tauri::webview::PlatformWebview;
 use tauri::WebviewWindow;
@@ -46,4 +47,46 @@ unsafe fn post(wv: &PlatformWebview, b: &[u8], id: u32) -> windows_core::Result<
     let data = HSTRING::from(format!("{{\"id\":{id}}}"));
     core.PostSharedBufferToScript(&buf, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY, &data)?;
     buf.Close() // the page's mapping keeps the memory until it releases it
+}
+
+/// the page as it is drawn, saved as a PNG at `file` (smoke screenshots, SORI_SHOTS; main.js's capturePage)
+pub async fn capture(win: &WebviewWindow, file: String) -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    win.with_webview(move |wv| {
+        if let Err(e) = unsafe { start_capture(&wv, &file, tx) } {
+            eprintln!("capture {file}: {e}");
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    rx.await
+        .map_err(|_| "capture: the window is gone or the capture did not start".to_string())?
+}
+
+unsafe fn start_capture(
+    wv: &PlatformWebview,
+    file: &str,
+    tx: tokio::sync::oneshot::Sender<Result<(), String>>,
+) -> windows_core::Result<()> {
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+    use windows::Win32::UI::Shell::SHCreateStreamOnFileEx;
+    const STGM_CREATE_WRITE: u32 = 0x1000 | 0x1;
+    let stream = SHCreateStreamOnFileEx(
+        &HSTRING::from(file),
+        STGM_CREATE_WRITE,
+        FILE_ATTRIBUTE_NORMAL.0,
+        true,
+        None,
+    )?;
+    let core = wv.controller().CoreWebView2()?;
+    let keep = stream.clone(); // the file closes when the last reference goes, after the PNG is written
+    let done = webview2_com::CapturePreviewCompletedHandler::create(Box::new(move |r| {
+        drop(keep);
+        let _ = tx.send(r.map_err(|e| e.to_string()));
+        Ok(())
+    }));
+    core.CapturePreview(
+        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        &stream,
+        &done,
+    )
 }
