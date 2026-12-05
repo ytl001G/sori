@@ -1,6 +1,5 @@
 // What every smoke step uses (test/smoke.js runs the steps). Dialogs are stubbed: modal -> its fields' values
 // (+ stub.modal), toast -> recorded, save/folder dialogs -> stub.save / stub.dir, D.ask -> stub.ask or its go-on answer
-const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const host = require('../../src/ui/host');
@@ -11,7 +10,7 @@ const engine = require('../../src/audio/engine');
 const { state } = require('../../src/core/state');
 
 const log = [], errors = [], toasts = [];
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sori-smoke-'));
+const dir = fs.mkdtempSync(path.join(host.test.tmpdir, 'sori-smoke-'));
 const stub = { modal: {}, save: null, dir: null };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // DOM views render in the frame loop
@@ -63,9 +62,9 @@ async function step(name, fn) {
 
 // sori: the real command line in a child process (the hidden window does the audio)
 const cli = (...argv) =>
-  new Promise((res, rej) => require('child_process').execFile(process.env.npm_node_execpath || 'node',
-  [path.join(host.root, 'src/cli/sori.js'), ...argv], { cwd: dir, env: process.env, timeout: 60000 },
-  (e, out, err) => { try { res(JSON.parse(out)); } catch { rej(new Error(`sori ${argv.join(' ')}: ${err || e}`)); } }));
+  host.test.cli(dir, ...argv).then(({ out, err }) => {
+    try { return JSON.parse(out); } catch { throw new Error(`sori ${argv.join(' ')}: ${err}`); }
+  });
 const ok = (r, what) => { assert(r.ok, what + ': ' + JSON.stringify(r)); return r; };
 
 // the rows of a top menu as text ('—' = separator)

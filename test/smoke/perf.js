@@ -7,7 +7,8 @@ const timeline = require('../../src/ui/timeline');
 const { log, painted, assert } = require('./kit');
 
 const ms = (t) => Math.round(performance.now() - t);
-const mb = () => Math.round(process.memoryUsage().rss / 1048576) + ' MB';
+// the page has no Node (no process.memoryUsage): Chromium's JS heap, not the whole process
+const mb = () => Math.round(((performance.memory && performance.memory.usedJSHeapSize) || 0) / 1048576) + ' MB heap';
 const stats = (xs) => `avg ${Math.round(xs.reduce((a, b) => a + b, 0) / xs.length)} ms, max ${Math.max(...xs)} ms`;
 async function visit(ids) {
   const go = [], paint = [];

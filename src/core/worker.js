@@ -1,6 +1,8 @@
 // One worker of workers.js: runs require('./' + mod)[fn](...args) and hands the result's sample buffers back without
 // copying them. A Web Worker with Node in Sori's windows, a worker_threads worker in plain Node.
 const port = typeof postMessage === 'function' ? null : require('worker_threads').parentPort;
+// a Web Worker without Node (the screen's): the LGPL libraries come as their own files next to build/worker.js
+if (globalThis.SORI_BUNDLED) importScripts('lgpl/soundtouch.js', 'lgpl/lamejs.js');
 const send = (m, list) => (port ? port.postMessage(m, list) : postMessage(m, list));
 // listed by name (not require by path), so the screen's bundle can carry them
 const MODS = {

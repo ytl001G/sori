@@ -30,7 +30,8 @@ const reverse = (ch) => ch.map((c) => c.slice().reverse());
 
 // ---- tempo / pitch (soundtouch) ----
 function soundtouch(ch, sr, configure, outLen) {
-  const { SoundTouch, SimpleFilter } = require('soundtouchjs');
+  // soundtouchjs (LGPL) stays its own file: build/lgpl/soundtouch.js (global SoundTouchLib) where there is no Node
+  const { SoundTouch, SimpleFilter } = globalThis.SoundTouchLib || require('soundtouchjs');
   const st = new SoundTouch();
   st.stretch.setParameters(sr, 0, 0, 8); // auto sequence/seek windows for the real rate
   configure(st);

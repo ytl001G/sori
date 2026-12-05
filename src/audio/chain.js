@@ -1,14 +1,14 @@
 // Always-on effect chains (per track and master) built from Web Audio nodes. The same graph runs live
 // and inside the OfflineAudioContext used for export, so what you hear is what you export.
-const path = require('path');
-const { pathToFileURL } = require('url');
 const FX = require('../core/effects');
 const V = require('../core/voice');
 const P = require('../core/fxparams');
 const { tpTaps, TP_HALF } = require('../core/loudness');
 
-const WORKLETS = pathToFileURL(path.join(__dirname, 'worklets.js')).href;
-const load = (c) => c.audioWorklet.addModule(WORKLETS);
+// build/worklets.js next to the screen's bundle (SORI_BUILD); unbundled (the CLI's hidden window): the file here
+const WORKLETS = () => (globalThis.SORI_BUILD ? new URL('worklets.js', globalThis.SORI_BUILD).href
+  : require('url').pathToFileURL(require('path').join(__dirname, 'worklets.js')).href);
+const load = (c) => c.audioWorklet.addModule(WORKLETS());
 
 const dbLin = (db) => Math.pow(10, db / 20);
 // live changes glide (no zipper noise); the first value (and every offline one) is set exactly

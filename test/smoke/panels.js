@@ -153,7 +153,7 @@ module.exports = [
     S.set({ laneH: 128, zoom: 110 }); await wait(80);
     assert(document.querySelector('.track-h').offsetHeight === 128, 'lane '
       + document.querySelector('.track-h').offsetHeight);
-    assert(Math.abs(require('electron').webFrame.getZoomFactor() - 1.1) < 1e-6, 'zoom');
+    assert(Math.abs(require('../../src/ui/host').zoomNow() - 1.1) < 1e-6, 'zoom');
     S.set({ laneH: 96, zoom: 100 });
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await p;
     assert(!D.isModalOpen(), 'still open');

@@ -20,6 +20,7 @@ const engine = require('../audio/engine');
 const { projectEnd } = require('../core/edit');
 
 const host = require('./host');
+require('../core/disk').use(host.disk); // before anything reads or writes a file
 const SMOKE = host.args.includes('--smoke');
 onDirty((v) => host.send('set-dirty', v));
 

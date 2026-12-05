@@ -65,10 +65,11 @@ function createWindow() {
     title: 'Sori',
     show: !HIDDEN,
     webPreferences: {
-      // local-only app: renderer needs fs + npm modules; no remote content is ever loaded
-      nodeIntegration: true,
-      contextIsolation: false,
-      nodeIntegrationInWorker: true, // MP3 encoding workers (src/audio/mp3.js)
+      // the page has no Node: preload.js hands it window.soriHost (IPC, the disk); the same page runs in Tauri later
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: false, // preload.js reads process.argv / env
       // loop playback (rAF tick) and the metronome pump (25 ms timer) must keep running when the window is covered
       backgroundThrottling: false,
       additionalArguments: SMOKE ? ['--smoke'] : [],
@@ -150,3 +151,31 @@ if (SMOKE) {
   ipcMain.handle('win', (_e, op) => { if (win.isVisible() && (op === 'minimize' || op === 'restore')) win[op](); });
 }
 ipcMain.on('smoke-done', (_e, ok, log) => { console.log(log); smokeExit(ok ? 0 : 1); });
+
+// the page's files (core/disk.js ops, run here with Node); errors go back with their e.code
+const DISK = new Set(['readFile', 'readText', 'readRange', 'writeFile', 'writeAtomic', 'rename', 'rm', 'rmdir', 'mkdir',
+  'stat', 'readdir']);
+ipcMain.handle('disk', async (_e, op, ...a) => {
+  try {
+    if (!DISK.has(op)) throw new Error('not a disk op: ' + op);
+    return { value: await require('./src/core/disk').disk()[op](...a) };
+  } catch (e) { return { error: { message: e.message, code: e.code } }; }
+});
+if (SMOKE) smokeHooks();
+// smoke only: its steps check files with fs.*Sync (sync IPC) and run the CLI as a child process
+function smokeHooks() {
+  const fs = require('fs');
+  const SYNC = new Set(['writeFileSync', 'readFileSync', 'existsSync', 'readdirSync', 'mkdirSync', 'mkdtempSync',
+    'statSync', 'rmSync', 'utimesSync', 'copyFileSync']);
+  ipcMain.on('fs-sync', (e, op, ...a) => {
+    try {
+      if (!SYNC.has(op)) throw new Error('not a smoke fs op: ' + op);
+      let v = fs[op](...a);
+      if (op === 'statSync') v = { size: v.size, mtimeMs: v.mtimeMs, dir: v.isDirectory() };
+      e.returnValue = { value: v };
+    } catch (err) { e.returnValue = { error: { message: err.message, code: err.code } }; }
+  });
+  ipcMain.handle('cli-run', (_e, cwd, ...argv) => new Promise((res) => require('child_process').execFile(
+    process.env.npm_node_execpath || 'node', [path.join(__dirname, 'src/cli/sori.js'), ...argv],
+    { cwd, env: process.env, timeout: 60000 }, (err, out, stderr) => res({ out, err: String(stderr || err || '') }))));
+}

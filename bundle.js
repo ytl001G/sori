@@ -31,15 +31,39 @@ function icons() {
   return map;
 }
 
+// Node modules the page never reaches (fallback branches for plain Node, run only in the CLI and tests)
+const NODE_ONLY = ['os', 'url', 'worker_threads', 'child_process', 'crypto', 'net', 'electron'];
+// the LGPL libraries stay their own files (build/lgpl/), loaded by <script> and importScripts
+const LGPL = ['soundtouchjs', '@breezystack/lamejs'];
+const common = {
+  bundle: true, platform: 'browser', format: 'iife', target: 'chrome140', sourcemap: true, logLevel: 'warning',
+  external: [...NODE_ONLY, ...LGPL], alias: { path: './src/ui/winpath.js' },
+};
+
+async function lgpl() {
+  const dir = path.join(out, 'lgpl');
+  fs.mkdirSync(dir, { recursive: true });
+  // soundtouchjs ships as an ES module only: wrapped as is (not minified) so the file stays replaceable
+  await esbuild.build({ entryPoints: [path.join(root, 'node_modules/soundtouchjs/dist/soundtouch.js')],
+    outfile: path.join(dir, 'soundtouch.js'), bundle: true, format: 'iife', globalName: 'SoundTouchLib',
+    platform: 'browser', target: 'chrome140', logLevel: 'warning' });
+  fs.copyFileSync(path.join(root, 'node_modules/@breezystack/lamejs/dist/lamejs.iife.js'), path.join(dir, 'lamejs.js'));
+}
+
 async function main() {
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'icons.json'), JSON.stringify(icons()));
   fs.copyFileSync(path.join(root, 'src/audio/worklets.js'), path.join(out, 'worklets.js'));
-  await esbuild.build({
-    entryPoints: { app: 'src/ui/app.js', worker: 'src/core/worker.js' },
-    outdir: out, bundle: true, platform: 'node', format: 'cjs', target: 'chrome140',
-    packages: 'external', external: ['electron'], sourcemap: true, logLevel: 'warning',
-  });
+  await lgpl();
+  // the screen: process.* comes from the host (preload.js); smoke's fs.*Sync goes to main (test/smoke/nodefs.js)
+  await esbuild.build({ ...common, entryPoints: { app: 'src/ui/app.js' }, outdir: out,
+    alias: { ...common.alias, fs: './test/smoke/nodefs.js' },
+    define: { 'process.env': 'globalThis.soriHost.env', 'process.argv': 'globalThis.soriHost.args',
+      'process.platform': '"win32"' },
+    banner: { js: 'globalThis.SORI_BUILD = document.currentScript.src;' } });
+  await esbuild.build({ ...common, entryPoints: { worker: 'src/core/worker.js' }, outdir: out,
+    external: [...common.external, 'fs'], define: { 'process.env': '{}' },
+    banner: { js: 'globalThis.SORI_BUNDLED = true;' } });
 }
 
 main().catch((e) => { console.error(e.message); process.exit(1); });

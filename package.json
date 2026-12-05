@@ -37,6 +37,7 @@
     "productName": "Sori",
     "files": [
       "main.js",
+      "preload.js",
       "build/**",
       "package.json",
       "LICENSE",

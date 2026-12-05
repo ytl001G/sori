@@ -1,10 +1,13 @@
 # Architecture
 
 ## Stack
-- Electron 45 (Chromium + Node 22). Renderer has `nodeIntegration: true`, `contextIsolation: false`
-  because it only ever loads local files and needs `fs` + npm modules directly. Never load remote URLs.
-  Every Electron call of the screen (ipcRenderer, webFrame, webUtils, argv) goes through `src/ui/host.js`, so a later
-  host (Tauri: same screen in WebView2, Rust in place of main.js) replaces one file; `fs` and `path` are next.
+- Electron 45 (Chromium + Node 22). The page has no Node (`nodeIntegration: false`, `contextIsolation: true`):
+  `preload.js` hands it `window.soriHost` (IPC, zoom, dropped file paths, argv, the disk calls of core/disk.js run in
+  main), and `src/ui/host.js` is the screen's only user of it, so a later host (Tauri: same screen in WebView2, Rust in
+  place of main.js) hands in the same shape. Never load remote URLs. The page's stand-ins for Node: core/disk.js
+  (async file calls, host's in the page, Node's in tests and the CLI), core/sha1.js (plain JS, about 1 s per 200 MB),
+  ui/winpath.js (path.win32's part the screen uses, swapped in by bundle.js), read-excel-file/universal (bytes in).
+  The CLI's hidden window (src/cli/headless.html) still has Node and runs the source files.
   `backgroundThrottling: false`: loop playback (redraw-loop tick) and the metronome pump (25 ms timer) must keep
   running when the window is covered or minimized; Chromium would otherwise pause rAF and slow timers to 1/s.
 - Plain JS, CommonJS modules, no framework. The screen loads one bundle (`build/app.js`, made by `bundle.js` with
@@ -34,7 +37,10 @@ The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`ne
 ## Files
 ```
 bundle.js               builds build/ (git-ignored): app.js (the screen) and worker.js (workers.js) bundles, a copy of
-                        worklets.js, icons.json (the Phosphor SVGs the screen names: data-icon="…", icon: '…')
+                        worklets.js, icons.json (the Phosphor SVGs the screen names: data-icon="…", icon: '…'),
+                        lgpl/ (soundtouchjs and lamejs as their own replaceable files: <script> in the page,
+                        importScripts in the bundled worker; globals SoundTouchLib and lamejs)
+preload.js              hands the page window.soriHost (see Stack); --smoke only: sync fs and the CLI run in main
 main.js                 Electron main: window, single instance, dialogs + user-data path (IPC), close guard,
                         removes the autosave and its sound folder on a normal close; --smoke: temp userData + fake
                         mic + own live pipe;
@@ -57,7 +63,7 @@ src/core/  (plain Node, no DOM / AudioContext)
                         -3 dB, LFE left out (Web Audio's quad/5.1 rules); other counts evenly to both sides
   pool.js               several jobs at once (RENDERS = 4 renders in flight: exports, sori measure), results in order
   workers.js / worker.js pure work on other CPUs: run(mod, fn, args, signal) calls require('./' + mod)[fn] on one
-                        of up to 8 workers (CPUs - 2): Web Workers with Node in Sori's windows (main.js nodeIntegrationInWorker),
+                        of up to 8 workers (CPUs - 2): Web Workers without Node in Sori's windows (build/worker.js),
                         worker_threads in plain Node (unref'd while idle so a command exits); closed after 30 s idle.
                         worker.js runs only encoders / voicedit / audiopack / effects and hands result buffers back
                         uncopied. signal (AbortSignal): on abort a queued job leaves, a running one's worker is
@@ -69,7 +75,10 @@ src/core/  (plain Node, no DOM / AudioContext)
                         quiet stretches (voicedit.quietLevels: the same reading as 긴 침묵 줄이기)
   voicedit.js           목소리 정리 on tracks for the app and the CLI: steps in place, then 긴 침묵 줄이기 cuts/pads;
                         cleanTake = one range's pure work (voiceEdit's clean option runs it elsewhere)
-  safewrite.js          every file write: own temp name + fsync + rename (retries a busy Windows rename), uniquePaths
+  disk.js               the file calls page code makes (readFile, readRange, writeAtomic, stat, ...), async; Node's by
+                        default, the host's in the page (use()); uniquePaths, newFolders
+  sha1.js               SHA-1 in plain JS (the page has no crypto module): blob hashes of .vproj and backups
+  safewrite.js          every file write: own temp name + fsync + rename (retries a busy Windows rename)
                         The first write into a folder in a run removes temps <file>.<pid>.<n>.tmp of processes no
                         longer running (a write killed midway leaves one, up to the file's size; 40 kills: 24 -> 0);
                         only for the files Sori writes (.vproj .snd .json .wav .mp3 .part), never a user's own .tmp
@@ -154,8 +163,9 @@ src/ui/
                         (undoable), any file command on the open project (verb -> commands.takeProject); run.js = sori
                         live run, a menu command like the user (values fill its dialog, --path, --yes); settings.js =
                         sori live settings, everything the app remembers, checked like the 설정 window
-  host.js               the screen's only door to its host (Electron now): invoke/send/on to main.js, zoom, dropped
-                        file paths, argv; core/state.js gets its set-dirty hook through `onDirty`
+  host.js               the screen's only door to its host (window.soriHost): invoke/send/on to main.js, zoom, dropped
+                        file paths, argv, disk; core/state.js gets its set-dirty hook through `onDirty`
+  winpath.js            path.win32's join/dirname/basename/extname/resolve in plain JS for the screen's bundle
   menus.js              top-bar dropdown menus + context menus
   dialogs.js            modal (fields + presets + extra editor), sheet (settings, shortcuts), toast, busy
   controls.js           row / choice / switch controls (설정 window, 나누기 window)
@@ -531,7 +541,7 @@ stay. Each run first tidies (`BK.tidy`, also once at startup): a group whose new
 (not the open project's), then pool files no backup names. One run at a time (`running`), so tidy never meets a write. key = 'file:' + the resolved,
 lower-cased file path, or one key per unsaved project object (WeakMap). A failure toasts and stays due.
 백업에서 열기 lists every group (the open file's first; size = the backup + its pool sound): confirmDiscard,
-loadProjectFile with `pool: BK.poolReader` (the sha1 is checked), then filePath = null,
+loadProjectFile with the backup's blobs read first (`BK.poolFor`; the sha1 is checked), then filePath = null,
 `state.saveHint` = the backup's file (저장 창's defaultPath), dirty, not due; the autosave is cleared.
 tidy sweeps the pool only when every backup was read (`sure`: any error with e.code skips the sweep that run; a damaged
 backup names nothing; ENOTDIR = a stray file, ignored). Prune never removes the backup just written (clock moved back)

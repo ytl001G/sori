@@ -3,24 +3,26 @@
 // Node (the CLI's file commands, tests). Idle workers close after IDLE ms: each holds a Node instance.
 // Users: MP3 encoding (audio/mp3.js), the app's effects and 목소리 정리 (off the screen's thread, so it keeps drawing
 // and 멈추기 lands at once), 목소리 정리 on many lines (cli/apply.js).
-const path = require('path');
-const { pathToFileURL } = require('url');
 
 const cpus = (globalThis.navigator && navigator.hardwareConcurrency) || require('os').cpus().length || 2;
 const WORKERS = Math.max(1, Math.min(8, cpus - 2));
-const IDLE = 30000, FILE = path.join(__dirname, 'worker.js');
+const IDLE = 30000;
+// the screen's bundle sets SORI_BUILD (its own URL): build/worker.js next to it; plain Node: worker.js here
+const FILE = () => require('path').join(__dirname, 'worker.js');
+const URL_OF = () => (globalThis.SORI_BUILD ? new URL('worker.js', globalThis.SORI_BUILD).href
+  : require('url').pathToFileURL(FILE()).href);
 const free = [], waiting = [];
 let made = 0, idle = null;
 
 // one worker with a single shape: post(msg), unref while free so a Node process can exit
 function spawn(done) {
   if (typeof Worker !== 'undefined') {
-    const w = new Worker(pathToFileURL(FILE).href);
+    const w = new Worker(URL_OF());
     w.onmessage = ({ data }) => done(w, data);
     w.onerror = (e) => { e.preventDefault(); done(w, { error: e.message || 'worker failed' }); };
     return Object.assign(w, { busy: () => {}, rest: () => {} });
   }
-  const w = new (require('worker_threads').Worker)(FILE);
+  const w = new (require('worker_threads').Worker)(FILE());
   w.on('message', (data) => done(w, data));
   w.on('error', (e) => done(w, { error: e.message }));
   return Object.assign(w, { busy: () => w.ref(), rest: () => w.unref() });

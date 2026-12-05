@@ -31,10 +31,12 @@ function encodeWav(ch, sr, bits = 16) {
   return new Uint8Array(buf);
 }
 
+// lamejs (LGPL) stays its own file: a page or worker without Node loads build/lgpl/lamejs.js (global lamejs);
+// in Node, package "exports" hides the ESM file and the CJS entry exports nothing, so it is found next to that entry
+const lamejs = () => globalThis.lamejs || require(require('path').join(
+  require('path').dirname(require.resolve('@breezystack/lamejs')), 'lamejs.js'));
 function encodeMp3(ch, sr, kbps = 192) {
-  // package "exports" hides this ESM file; CJS entry exports nothing; found next to the CJS entry, wherever it runs
-  const lame = require('path').join(require('path').dirname(require.resolve('@breezystack/lamejs')), 'lamejs.js');
-  const { Mp3Encoder } = require(lame);
+  const { Mp3Encoder } = lamejs();
   const nch = Math.min(2, ch.length), enc = new Mp3Encoder(nch, sr, kbps), n = ch[0].length;
   const q = to16(), toI16 = (c, a, b) => Int16Array.from(c.subarray(a, b), q); // lamejs takes 16-bit samples
   const parts = [];
