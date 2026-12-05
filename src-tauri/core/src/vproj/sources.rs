@@ -81,17 +81,20 @@ pub fn read_sources(bytes: &[u8], h: &Head, pool: Option<Pool>) -> Result<Source
         if h.ver >= 4 && !pooled && js::int(m.get("byteOffset")) != off {
             return Err(fail(BAD_SOUND)); // blobs one after another
         }
-        off = off.zip(js::int(m.get("size"))).map(|(a, b)| a + b);
+        off = off.zip(js::int(m.get("size"))).and_then(|(a, b)| a.checked_add(b));
         let id = js::string(m.get("id"), "undefined");
         let s = if h.ver >= 4 {
             packed_source(data, m, pool.filter(|_| pooled), &id)?
         } else {
             Some(raw_source(data, m, &id)?)
         };
-        let s = s.unwrap_or_else(|| {
-            out.damaged.insert(id.clone());
-            silence(m, &id)
-        });
+        let s = match s {
+            Some(s) => s,
+            None => {
+                out.damaged.insert(id.clone());
+                silence(m, &id)?
+            }
+        };
         out.by_id.insert(id, Arc::new(s));
     }
     Ok(out)
@@ -103,9 +106,9 @@ fn dims(m: &Value) -> (usize, usize) {
 }
 
 /// a damaged source opens as silence of its stated size, with no blob: the next save packs the silence
-fn silence(m: &Value, id: &str) -> Source {
+fn silence(m: &Value, id: &str) -> Result<Source> {
     let (c, n) = dims(m);
-    Source::new(id, vec![vec![0.0; n]; c])
+    Ok(Source::new(id, (0..c).map(|_| audiopack::zeros(n)).collect::<Result<_>>()?))
 }
 
 /// v1-v3: float32 channels one after another

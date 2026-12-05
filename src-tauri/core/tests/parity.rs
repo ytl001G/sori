@@ -87,7 +87,7 @@ fn vproj_reads_the_project_as_saved() {
     assert_eq!((p.sample_rate, p.bpm, p.beats, p.grid.as_str()), (44100, 96.5, 3, "beats"));
     assert_eq!(
         p.markers.iter().map(|m| (m.frame, m.name.as_str())).collect::<Vec<_>>(),
-        [(100, "시작"), (2400, "후렴")]
+        [(100, "시작"), (2400, "후렴 \"따옴표\" \\ 줄\n바꿈\t탭\u{1}\u{7f} \u{1F600}")]
     );
     let [t1, t2] = &p.tracks[..] else { panic!("2 tracks") };
     assert_eq!((t1.name.as_str(), t1.gain, t1.pan, t2.mute), ("보컬1", 0.8, 0.1 + 0.2 - 0.5, true));
@@ -111,7 +111,8 @@ fn vproj_backup_takes_its_sound_from_the_pool() {
     let err = vproj::load(&js, None).unwrap_err().to_string();
     assert!(err.contains("백업에서 열기"), "{err}");
     let missing = vproj::load(&js, Some(&|_: &str| None)).unwrap();
-    assert_eq!(missing.damaged, ["캐릭터A-001 테이크 1", "캐릭터A-001 테이크 2", "캐릭터B-001 테이크 1"]);
+    let labels = ["캐릭터A-001 테이크 1", "캐릭터A-001 테이크 2", "캐릭터B-001 테이크 1", "캐릭터A-1-01 테이크 1"];
+    assert_eq!(missing.damaged, labels);
 }
 
 #[test]
@@ -129,6 +130,40 @@ fn vproj_damaged_source_opens_as_silence() {
     assert_eq!(p.damaged, ["보컬1"]);
     assert!(p.tracks[0].clips[0].src.ch()[0].iter().all(|&v| v == 0.0));
     assert!(vproj::load(&vproj::save_project(&p), None).unwrap().damaged.is_empty(), "saved again: silence, fine");
+}
+
+/// project.vproj with its JSON head changed by `f` (the sound bytes kept)
+fn rewrite(f: impl Fn(&mut serde_json::Value)) -> Vec<u8> {
+    let b = bytes("project.vproj");
+    let jlen = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
+    let mut meta: serde_json::Value = serde_json::from_slice(&b[12..12 + jlen]).unwrap();
+    f(&mut meta);
+    let json = serde_json::to_vec(&meta).unwrap();
+    let mut out = b[..8].to_vec();
+    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    out.extend_from_slice(&json);
+    out.resize((12 + json.len()).div_ceil(4) * 4, 0);
+    out.extend_from_slice(&b[(12 + jlen).div_ceil(4) * 4..]);
+    out
+}
+
+#[test]
+fn vproj_refuses_huge_numbers_in_the_head_without_a_panic() {
+    use serde_json::json;
+    assert!(vproj::load(&rewrite(|_| {}), None).is_ok(), "the rewrite itself keeps the file whole");
+    let big = json!(9007199254740991i64); // 2^53 - 1
+    let clip = |k: &str| format!("/tracks/0/clips/0/{k}");
+    let cases = [
+        vec![(clip("offset"), json!(9e18)), (clip("length"), json!(9e18))], // a sum past i64
+        vec![(clip("offset"), big.clone()), (clip("length"), big.clone())],
+        vec![("/sources/0/length".into(), json!(1e15))], // damaged: silence this long does not fit in memory
+        vec![("/sources/0/size".into(), big.clone()), ("/sources/1/size".into(), big.clone())],
+        vec![("/sources/1/byteOffset".into(), json!(-1))],
+    ];
+    for edits in cases {
+        let b = rewrite(|m| edits.iter().for_each(|(at, v)| *m.pointer_mut(at).unwrap() = v.clone()));
+        assert!(vproj::load(&b, None).is_err(), "{edits:?}");
+    }
 }
 
 #[test]

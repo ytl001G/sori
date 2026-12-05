@@ -86,14 +86,16 @@ pub fn num(v: Option<&Value>, lo: f64, hi: f64, def: f64) -> f64 {
     }
 }
 
-/// Number.isInteger(x), as an i64 (shortcut: integers past 2^63 count as not integers; no file has such frames)
+/// Number.isInteger(x) within ±(2^53 - 1), as an i64: sums and products of a few of them cannot overflow
+/// (JS accepts larger integers, which no real file holds as frames or byte counts)
 pub fn int(v: Option<&Value>) -> Option<i64> {
+    const SAFE: i64 = (1 << 53) - 1;
     let n = v?.as_number()?;
-    if let Some(i) = n.as_i64() {
-        return Some(i);
-    }
-    let f = n.as_f64()?;
-    (f.fract() == 0.0 && f.abs() < 9.2e18).then_some(f as i64)
+    let i = match n.as_i64() {
+        Some(i) => i,
+        None => n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() <= SAFE as f64)? as i64,
+    };
+    (-SAFE..=SAFE).contains(&i).then_some(i)
 }
 
 /// `String(x ?? def)`

@@ -5,7 +5,7 @@
 //! Blob: kind byte (0 raw, 16, 24), then raw floats (channel after channel) or bits.
 mod codec;
 
-use crate::{js, Result};
+use crate::{js, Error, Result};
 use codec::{bad, decode_block, encode_block, Reader, Writer, BLOCK};
 
 /// 16 when every sample is a 16-bit value, 24 when all fit in [-1, 1], else 0 (raw)
@@ -81,6 +81,14 @@ fn verified(blob: &[u8], chs: &[Vec<f32>], sc: f64, width: u32) -> bool {
     true
 }
 
+/// `n` zero samples, or an error when memory cannot hold them (a length read from a file: JS throws a RangeError)
+pub(crate) fn zeros(n: usize) -> Result<Vec<f32>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| Error::Format("소리가 너무 길어 메모리에 담을 수 없어요".into()))?;
+    v.resize(n, 0.0);
+    Ok(v)
+}
+
 /// The channels (each `length` frames) of a blob.
 pub fn unpack(b: &[u8], channels: usize, length: usize) -> Result<Vec<Vec<f32>>> {
     match b.first() {
@@ -99,7 +107,7 @@ pub fn unpack(b: &[u8], channels: usize, length: usize) -> Result<Vec<Vec<f32>>>
 fn unpack_bits(b: &[u8], kind: u8, channels: usize, length: usize) -> Result<Vec<Vec<f32>>> {
     let (s, width) = (1.0 / f64::from(1u32 << (kind - 1)), u32::from(kind) + 2);
     let mut rd = Reader { b, i: 1, acc: 0, bits: 0 };
-    let mut out = vec![vec![0f32; length]; channels];
+    let mut out = (0..channels).map(|_| zeros(length)).collect::<Result<Vec<_>>>()?;
     let (mut v, mut r) = (vec![0i32; BLOCK], vec![0i32; BLOCK]);
     for a in (0..length).step_by(BLOCK) {
         let n = BLOCK.min(length - a);

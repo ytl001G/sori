@@ -20,6 +20,7 @@ const q16 = (v) => Math.round(v * 32768) / 32768;
 const sig = (n, f) => Float32Array.from({ length: n }, (_, i) => f(i));
 const burst = (i) => (i >= 1500 && i < 1800 ? 0.2 * rnd() : 0);
 const edges = [1, -1, 1.5, -2, 0, -0, NaN, 0.5, 1e-9];
+const odd = '"따옴표" \\ 줄\n바꿈\t탭\u0001\u007f \u{1F600}'; // JSON escapes, a surrogate pair in JS
 
 const cases = {
   voice16: [sig(4200, (i) => q16(0.4 * Math.sin(i * 0.0731) + burst(i)))], // 16-bit exact, crosses a block
@@ -59,11 +60,11 @@ function plain() {
   fx.comp = { ...fx.comp, on: true, ratio: 3 }; master.gainDb = -1.5;
   const t1 = { id: 't1', name: '보컬1', color: '#38BDF8', gain: 0.8, pan: 0.1 + 0.2 - 0.5, mute: false, solo: false,
     fx, clips: [clip(a, 0, '하나', 0, 4200, { fadeIn: 100, fadeOut: 240, fadeInShape: 'smooth' }),
-      clip(b, 5000, '둘', 100, 3000, { gain: 1e-7 })] };
+      clip(b, 5000, '둘 ' + odd, 100, 3000, { gain: 1e-7 })] };
   const t2 = { id: 't2', name: '트랙 2', color: '#FB923C', gain: 1, pan: 0.3, mute: true, solo: false,
     fx: P.defaultFx(P.TRACK_KINDS), clips: [clip(b, 1200, '셋', 0, 4200, { fadeOut: 500, fadeOutShape: 'slow',
       gain: 0.5 }), clip(c, 9000, '넷', 0, 600, {})] };
-  const markers = [{ id: 'm1', frame: 100, name: '시작' }, { id: 'm2', frame: 2400, name: '후렴' }];
+  const markers = [{ id: 'm1', frame: 100, name: '시작' }, { id: 'm2', frame: 2400, name: '후렴 ' + odd }];
   return { sampleRate: 44100, bpm: 96.5, beats: 3, grid: 'beats', master, markers, tracks: [t1, t2] };
 }
 // a script project: the current line is the second, so its take's source comes first in the file
@@ -74,6 +75,8 @@ function script() {
   lines[0].takes = [take('k1', 1, source('short', 's4')), take('k2', 2, source('short2', 's5'))];
   lines[0].star = 'k2'; lines[0].state = 'redo';
   lines[1].takes = [take('k3', 1, source('short3', 's6'))];
+  lines[2].memo = odd; lines[2].num = '1-01'; // a number kept as written
+  lines[2].takes = [take('k4', 1, lines[0].takes[0].clips[0].src)]; // a source two lines share
   const fx = P.defaultFx(P.TRACK_KINDS); fx.eq = { ...fx.eq, on: true, low: 2.5 };
   const chars = Object.assign(Object.create(null), { 캐릭터A: { color: '#FB923C', fx },
     캐릭터B: { color: '#A78BFA', fx: P.defaultFx(P.TRACK_KINDS) } });
