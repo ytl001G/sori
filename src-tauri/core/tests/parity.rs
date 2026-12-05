@@ -78,6 +78,10 @@ fn vproj_opened_and_saved_again_is_the_same_file() {
         assert_eq!(serde_json::json!(shas), manifest()["vproj"][key], "{file}: decoded samples");
         assert!(vproj::save_project(&p) == js, "{file}: saved again, the bytes differ");
         assert!(vproj::save_project(&repacked(&p, "")) == js, "{file}: packed by Rust, the bytes differ");
+        let out = std::env::temp_dir().join(format!("sori-parity-{}-{file}", std::process::id()));
+        vproj::save(&out, &p).unwrap();
+        assert!(std::fs::read(&out).unwrap() == js, "{file}: saved to disk (streamed), the bytes differ");
+        std::fs::remove_file(&out).unwrap();
     }
 }
 

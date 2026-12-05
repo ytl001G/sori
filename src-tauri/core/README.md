@@ -33,6 +33,8 @@ Loading keeps the file's bytes and each source's blob is a range of them; a sour
 decoded on first use (as JS), so `sori info` on a 60 min stereo take peaks at the file's size (765 MB, 1.7 s; it
 was 2.0 GB, 6.8 s decoding all). An old file's source (no hash) is still decoded on load: unpacking is its only
 check. A length over 2^32 - 1 frames (more than a JS Float32Array holds) is refused at load.
+A save streams the head and the blobs to the temp file (`vproj::save`, `safewrite::write_atomic_with`), so
+`sori marker add` on that take also peaks at the file's size (765 MB; it was 1.5 GB building the whole file).
 
 ## Dependencies
 

@@ -35,10 +35,15 @@ fn rename_retry(a: &Path, b: &Path) -> io::Result<()> {
 
 /// Writes `data` to `file` atomically: temp file, fsync, rename.
 pub fn write_atomic(file: &Path, data: &[u8]) -> io::Result<()> {
+    write_atomic_with(file, |f| f.write_all(data))
+}
+
+/// The same, with the bytes streamed by `fill` (a large file never sits whole in memory).
+pub fn write_atomic_with(file: &Path, fill: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
     let tmp = tmp_of(file);
     let r = (|| {
         let mut f = fs::File::create(&tmp)?;
-        f.write_all(data)?;
+        fill(&mut f)?;
         f.sync_all()?;
         drop(f);
         rename_retry(&tmp, file)

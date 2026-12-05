@@ -5,6 +5,7 @@ use crate::js;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
+use std::io::{self, Write};
 use std::sync::Arc;
 
 #[derive(Serialize)]
@@ -54,7 +55,7 @@ fn sources_of(p: &Project) -> Vec<&Arc<Source>> {
 }
 
 /// "VPRJ" | version | JSON length | JSON | padding to 4 | the blobs
-fn assemble(p: &Project, pool: bool, sources: Vec<SourceOut>, blobs: &[&Packed]) -> Vec<u8> {
+fn write_to(p: &Project, pool: bool, sources: Vec<SourceOut>, blobs: &[&Packed], w: &mut impl Write) -> io::Result<()> {
     let head = Head {
         sample_rate: p.sample_rate,
         master: p.master.as_ref(),
@@ -68,17 +69,18 @@ fn assemble(p: &Project, pool: bool, sources: Vec<SourceOut>, blobs: &[&Packed])
         sources,
     };
     let json = js::stringify(&head);
-    let at0 = (12 + json.len()).div_ceil(4) * 4;
-    let mut out = Vec::with_capacity(at0 + blobs.iter().map(|b| b.blob.len()).sum::<usize>());
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&VERSION.to_le_bytes());
-    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
-    out.extend_from_slice(&json);
-    out.resize(at0, 0);
+    let pad = (12 + json.len()).div_ceil(4) * 4 - 12 - json.len();
+    let mut top = Vec::with_capacity(12 + json.len() + pad);
+    top.extend_from_slice(MAGIC);
+    top.extend_from_slice(&VERSION.to_le_bytes());
+    top.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    top.extend_from_slice(&json);
+    top.resize(top.len() + pad, 0);
+    w.write_all(&top)?;
     for b in blobs {
-        out.extend_from_slice(&b.blob);
+        w.write_all(&b.blob)?;
     }
-    out
+    Ok(())
 }
 
 fn entry<'a>(s: &'a Source, e: &'a Packed, byte_offset: Option<usize>) -> SourceOut<'a> {
@@ -86,8 +88,8 @@ fn entry<'a>(s: &'a Source, e: &'a Packed, byte_offset: Option<usize>) -> Source
     SourceOut { id, channels, length, byte_offset, size: e.blob.len(), hash: &e.hash }
 }
 
-/// The project as .vproj bytes (sources packed now if they have no blob yet).
-pub fn save_project(p: &Project) -> Vec<u8> {
+/// The project as .vproj bytes into `w` (sources packed now if they have no blob yet).
+pub fn write_project(p: &Project, w: &mut impl Write) -> io::Result<()> {
     let list = sources_of(p);
     let blobs: Vec<&Packed> = list.iter().map(|s| s.packed()).collect();
     let mut off = 0;
@@ -95,7 +97,14 @@ pub fn save_project(p: &Project) -> Vec<u8> {
         off += e.blob.len();
         entry(s, e, Some(off - e.blob.len()))
     });
-    assemble(p, false, entries.collect(), &blobs)
+    write_to(p, false, entries.collect(), &blobs, w)
+}
+
+/// The project as .vproj bytes.
+pub fn save_project(p: &Project) -> Vec<u8> {
+    let mut out = Vec::new();
+    write_project(p, &mut out).expect("a Vec takes every write");
+    out
 }
 
 /// 자동 백업: the project without its sound (each source names its blob by sha1), and the blobs for the pool.
@@ -103,5 +112,7 @@ pub fn save_thin(p: &Project) -> (Vec<u8>, Vec<&Packed>) {
     let list = sources_of(p);
     let blobs: Vec<&Packed> = list.iter().map(|s| s.packed()).collect();
     let entries = list.iter().zip(&blobs).map(|(s, e)| entry(s, e, None)).collect();
-    (assemble(p, true, entries, &[]), blobs)
+    let mut out = Vec::new();
+    write_to(p, true, entries, &[], &mut out).expect("a Vec takes every write");
+    (out, blobs)
 }
