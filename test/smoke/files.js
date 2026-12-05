@@ -1,5 +1,5 @@
 // Smoke steps: Autosave + recovery, save and reopen, the unsaved-changes question.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const host = require('../../src/ui/host');
 const C = require('../../src/ui/commands');
@@ -26,20 +26,23 @@ module.exports = [
     const len = end();
     assert(state.dirty && await C.autosave(), 'autosave wrote');
     const ud = await invokeOrig('user-data');
-    assert(fs.existsSync(path.join(ud, 'autosave.vproj')), 'no file');
+    assert((await exists(path.join(ud, 'autosave.vproj'))), 'no file');
     // the file holds no sound; each take's sound is in the autosave folder once, not written again next time
-    const pool = path.join(ud, 'autosave', 'pool'), snd = fs.readdirSync(pool), before = T()[0].clips[0].src.ch[0];
-    const sound = snd.reduce((n, f) => n + fs.statSync(path.join(pool, f)).size, 0);
-    assert(snd.length > 0 && fs.statSync(path.join(ud, 'autosave.vproj')).size < sound / 10, 'sound in the file');
-    const when = snd.map((f) => fs.statSync(path.join(pool, f)).mtimeMs);
+    const pool = path.join(ud, 'autosave', 'pool'), snd = await disk().readdir(pool);
+    const before = T()[0].clips[0].src.ch[0];
+    const stats = () => Promise.all(snd.map((f) => disk().stat(path.join(pool, f))));
+    const sound = (await stats()).reduce((n, s) => n + s.size, 0);
+    const file = await disk().stat(path.join(ud, 'autosave.vproj'));
+    assert(snd.length > 0 && file.size < sound / 10, 'sound in the file');
+    const when = (await stats()).map((s) => s.mtimeMs);
     await C.autosave();
-    assert(snd.every((f, k) => fs.statSync(path.join(pool, f)).mtimeMs === when[k]), 'sound written again');
+    assert((await stats()).every((s, k) => s.mtimeMs === when[k]), 'sound written again');
     assert(await C.recoverAutosave(), 'not recovered');
     const back = T()[0].clips[0].src.ch[0];
     const same = back.length === before.length && back.every((x, k) => Math.abs(x - before[k]) < 1e-6);
     assert(end() === len && state.dirty && same,
       'recovered project');
-    await C.clearAutosave(); assert(!fs.existsSync(path.join(ud, 'autosave.vproj')), 'not cleared');
+    await C.clearAutosave(); assert(!(await exists(path.join(ud, 'autosave.vproj'))), 'not cleared');
   }],
   ['save + reopen (a double-clicked .vproj) keeps tempo, markers, effects; adds to recent', async () => {
     const p = path.join(dir, 'p.vproj');
@@ -91,7 +94,7 @@ module.exports = [
       assert(state.project === kept && state.dirty && !document.querySelector('.dialog.ask'), '취소 keeps it');
       state.filePath = null; stub.save = path.join(dir, 'asked.vproj');
       p = C.run('newProject'); await answer('저장'); await p;
-      assert(fs.existsSync(stub.save) && T().length === 0 && !state.dirty, '저장, then a new project');
+      assert((await exists(stub.save)) && T().length === 0 && !state.dirty, '저장, then a new project');
       await C.openProject(stub.save); // the next steps go on with these tracks
       assert(T().length === n, 'back');
     } finally { D.ask = stubAsk; }

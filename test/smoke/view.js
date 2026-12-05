@@ -1,5 +1,6 @@
 // Smoke steps: the line list keeps the line in sight across tabs, theme toggle, a small window with a tall mixer,
 // dragging the mixer edge, fonts, the top menus, 이름순 정렬.
+const { disk } = require('../../src/core/disk');
 const C = require('../../src/ui/commands');
 const S = require('../../src/core/settings');
 const { state, makeTrack, changed } = require('../../src/core/state');
@@ -8,7 +9,7 @@ const { wait, painted, invokeOrig, assert, T, rowsOf, dir } = require('./kit');
 module.exports = [
   ['line list: from a character tab to 전체, the line being looked at stays in sight', async () => {
     const txt = require('path').join(dir, '긴대본.txt');
-    require('fs').writeFileSync(txt, Array.from({ length: 60 }, (_, i) => `${i % 2 ? '영희' : '철수'}: 대사 ${i}
+    await disk().writeFile(txt, Array.from({ length: 60 }, (_, i) => `${i % 2 ? '영희' : '철수'}: 대사 ${i}
 `).join(''));
     await C.importScript(txt);
     C.setScriptView({ char: '영희' }); await painted();

@@ -22,9 +22,8 @@ contextBridge.exposeInMainWorld('soriHost', {
   env: SMOKE ? { ...process.env } : {},
   platform: process.platform,
   disk: Object.fromEntries(DISK.map((op) => [op, (...a) => call(op, ...a)])),
-  // smoke only: its steps check files the plain Node way (fs.*Sync) and run the CLI in a child process
+  // smoke only: its steps run the CLI in a child process
   test: SMOKE ? {
-    fsSync: (op, ...a) => unwrap(ipcRenderer.sendSync('fs-sync', op, ...a)),
     cli: (cwd, ...argv) => ipcRenderer.invoke('cli-run', cwd, ...argv),
     tmpdir: require('os').tmpdir(),
   } : null,

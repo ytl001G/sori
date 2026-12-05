@@ -1,5 +1,5 @@
 // Smoke steps: the AI command line on script projects (sori script, live script; dev runs only).
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const SCR = require('../../src/core/script');
@@ -11,7 +11,7 @@ let back = null; // the project open before these steps, reopened by the last on
 module.exports = [
   ['CLI script: import, take add + export (hidden window); the app opens it with every take, ★ selected', async () => {
     back = state.filePath;
-    fs.writeFileSync(path.join(dir, 'cs.txt'), '철수: 하나\n영희: 둘\n');
+    await disk().writeFile(path.join(dir, 'cs.txt'), '철수: 하나\n영희: 둘\n');
     ok(await cli('script', 'import', 'cs.vproj', 'cs.txt', '--rate', String(sr)), 'script import');
     ok(await cli('script', 'take', 'add', 'cs.vproj', '--line', '철수-001', wav, wav), 'take add');
     const ex = ok(await cli('script', 'export', 'cs.vproj', 'cs-out'), 'script export');
@@ -93,7 +93,7 @@ module.exports = [
   ['CLI live script: 대본 넣기 again and 보통 프로젝트로 바꾸기 (one undo step each), 대본 넣기 on a normal project', async () => {
     let r;
     // 대본 넣기 again and 보통 프로젝트로 바꾸기 from the CLI: one undo step each, the screen as after the menu command
-    fs.writeFileSync(path.join(dir, 'cs2.txt'), '철수: 하나\n캐릭터Z: 셋\n');
+    await disk().writeFile(path.join(dir, 'cs2.txt'), '철수: 하나\n캐릭터Z: 셋\n');
     r = ok(await cli('live', 'script', 'import', 'cs2.txt', '--dry-run'), 'live re-import --dry-run');
     assert(r.dryRun && r.counts && state.project.script.lines.length === 2 && !state.project.script.chars['캐릭터Z'],
       'dry run changes nothing ' + JSON.stringify(r));

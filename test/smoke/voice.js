@@ -6,7 +6,7 @@ const LD = require('../../src/core/loudness');
 const P = require('../../src/core/fxparams');
 const engine = require('../../src/audio/engine');
 const { state, changed, makeTrack } = require('../../src/core/state');
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const { stub, toasts, painted, assert, sr, T, sel, dir } = require('./kit');
 
@@ -134,7 +134,7 @@ module.exports = [
     await C.run('undo');
     stub.save = path.join(dir, 'stopped.wav'); state.sel.range = null; // 5 s of A and B: the render reports progress
     const line = stopOnBar(); await C.run('export');
-    assert(/^\d+% · 소리 섞는 중$/.test(await line) && !fs.existsSync(stub.save) && toasts.at(-1).startsWith('멈췄어요'),
+    assert(/^\d+% · 소리 섞는 중$/.test(await line) && !(await exists(stub.save)) && toasts.at(-1).startsWith('멈췄어요'),
       'export stop ' + toasts.at(-1));
     drop();
   }],

@@ -2,7 +2,7 @@
 // a text file, written as for `sori live` (no project). Every line is checked before any runs; they run in the
 // order written on one copy of the project, and it is saved (the app: one undo step) only when all succeed.
 // --check runs nothing: it shows what each command touches and which could run at the same time (waves).
-const fs = require('fs');
+const { disk } = require('../core/disk');
 const V = require('./verbs');
 const SC = require('../core/script');
 const { fail } = require('./project');
@@ -35,9 +35,9 @@ function words(text) {
 
 const at = (k, e) => Object.assign(e, { message: `line ${k.line} (${k.text}): ${e.message}`, line: k.line });
 
-function read(file) {
+async function read(file) {
   let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+  try { text = await disk().readText(file); } catch (e) {
     const none = e.code === 'ENOENT';
     fail(none ? 'NO_FILE' : 'READ_FAILED', `${file}: ${none ? 'does not exist' : e.message}`);
   }
@@ -98,8 +98,8 @@ function waves(cmds, charOf) {
 }
 
 // every line parsed and its targets read before anything runs
-function plan(file, p) {
-  const cmds = read(file);
+async function plan(file, p) {
+  const cmds = await read(file);
   const charOf = (n) => {
     const l = p.script && p.script.lines.find((x) => SC.lineName(x) === n);
     return l ? l.char : null;
@@ -119,12 +119,12 @@ function plan(file, p) {
 }
 
 // true when a line needs Web Audio (import): the file batch then runs in the hidden window
-function needsAudio(file) {
-  try { return read(file).some((k) => V.parse(k.argv, true).verb.audio); } catch { return false; }
+async function needsAudio(file) {
+  try { return (await read(file)).some((k) => V.parse(k.argv, true).verb.audio); } catch { return false; }
 }
 
 async function run(c) {
-  const { cmds, waves: w } = plan(c.a.file, c.p);
+  const { cmds, waves: w } = await plan(c.a.file, c.p);
   const row = (k) => ({ line: k.line, command: k.text, touches: k.touches });
   if (c.o.check) {
     c.noSave = true;

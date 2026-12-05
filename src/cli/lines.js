@@ -1,6 +1,6 @@
 // File commands of script projects (대본 녹음 모드, spec §5-5): script info/import/unscript, lines, takes, ★,
 // character effects and colors, per-line export.
-const fs = require('fs');
+const { exists } = require('../core/disk');
 const path = require('path');
 const E = require('../core/edit');
 const P = require('../core/fxparams');
@@ -22,7 +22,7 @@ async function importScript(c) {
   const chars = Object.create(null); // as the app: a character may be named __proto__
   if (dryRun) c.noSave = true;
   const lines = got.lines.length, renumbered = got.dup, fresh = { lines: got.lines, lineId: got.lines[0].id, chars };
-  if (!c.p && !fs.existsSync(c.a.project)) { // sori live: c.p is the open project
+  if (!c.p && !(await exists(c.a.project))) { // sori live: c.p is the open project
     SC.addChars(chars, got.lines, COLORS);
     const sampleRate = c.o.rate || 48000;
     if (!dryRun) c.p = state.project = newProjectData(sampleRate, { script: fresh });
@@ -114,7 +114,7 @@ async function exportLines(c) {
   const sub = (l) => (c.o.line !== undefined ? [] : [safeName(l.char)]);
   const file = ({ l }) => path.join(c.a.out, ...sub(l), safeName(SC.lineName(l)) + R.extOf(fmt));
   const paths = uniquePaths(jobs.map(file));
-  checkOverwrite(c, paths);
+  await checkOverwrite(c, paths);
   const files = [];
   await writeAll(paths, async (i) => {
     const { l, t, a, b } = jobs[i], ch = await c.audio.mixdown([t], c.p.master, a, b, sr);

@@ -55,9 +55,9 @@ async function main() {
   fs.writeFileSync(path.join(out, 'icons.json'), JSON.stringify(icons()));
   fs.copyFileSync(path.join(root, 'src/audio/worklets.js'), path.join(out, 'worklets.js'));
   await lgpl();
-  // the screen: process.* comes from the host (preload.js); smoke's fs.*Sync goes to main (test/smoke/nodefs.js)
+  // the screen: process.* comes from the host (preload.js)
   await esbuild.build({ ...common, entryPoints: { app: 'src/ui/app.js' }, outdir: out,
-    alias: { ...common.alias, fs: './test/smoke/nodefs.js' },
+    alias: { ...common.alias, fs: './src/ui/nofs.js' },
     define: { 'process.env': 'globalThis.soriHost.env', 'process.argv': 'globalThis.soriHost.args',
       'process.platform': '"win32"' },
     banner: { js: 'globalThis.SORI_BUILD = document.currentScript.src;' } });

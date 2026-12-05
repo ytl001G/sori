@@ -2,7 +2,7 @@
 // atomically. Pure edits run in plain Node; `audio` verbs (import = decode, export = mixdown) need Web Audio
 // and run in a hidden Electron window (src/cli/headless.js), which calls `execute` with an `audio` object.
 // The commands: tracks.js, clips.js, lines.js; the project they work on: project.js; the app's rules: recipes.js.
-const fs = require('fs');
+const { disk } = require('../core/disk');
 const path = require('path');
 const A = require('../core/args');
 const { fail, load, kind, packAhead, save } = require('./project');
@@ -120,7 +120,7 @@ const audioFor = (engine) => ({
   async decode(file, sr) {
     // decodeAudioData resamples to the context rate = the project rate (the app: already)
     await engine.setSampleRate(sr);
-    const b = fs.readFileSync(file);
+    const b = await disk().readFile(file);
     return engine.decode(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
   },
   async mixdown(tracks, master, a, b, sr) {

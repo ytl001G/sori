@@ -2,7 +2,7 @@
 // on random selections, in random order with undo / redo between them. After every action: the clip rules hold, an
 // action that changed the project left exactly one undo step, undo / redo return exactly the state before / after,
 // nothing rendered is NaN; now and then the project is saved with 다른 이름으로 저장 and the file plays the same.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const E = require('../../src/core/edit');
@@ -106,7 +106,7 @@ async function act(name, modal) {
 async function saveCheck(k) {
   stub.save = path.join(dir, `fuzz${k % 3}.vproj`);
   await C.run('saveAs');
-  const back = IO.loadProject(fs.readFileSync(stub.save));
+  const back = IO.loadProject((await disk().readFile(stub.save)));
   const e = end();
   assert(back.tracks.length === T().length, 'saved track count');
   assert(JSON.stringify(back.markers.map((m) => [m.frame, m.name])) ===

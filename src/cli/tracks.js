@@ -1,6 +1,6 @@
 // File commands on the whole project and its tracks: info, new, track add/remove/move/set, import, fx, apply,
 // tempo, export.
-const fs = require('fs');
+const { exists } = require('../core/disk');
 const path = require('path');
 const E = require('../core/edit');
 const P = require('../core/fxparams');
@@ -90,7 +90,7 @@ function setTempo(c) {
 }
 
 // [[from, to, file]]: one file, or one per marker segment into a folder; part = [a, b) instead of --from/--to
-function exportPlan(c, end, part) {
+async function exportPlan(c, end, part) {
   const out = c.a.out;
   if (c.o.markers) {
     if (c.o.from !== undefined || c.o.to !== undefined) {
@@ -109,7 +109,7 @@ function exportPlan(c, end, part) {
   const fmt = c.o.format || (ext === '.mp3' ? 'mp3_192' : 'wav16');
   if (R.extOf(fmt) !== ext) fail('BAD_ARG', `--format ${fmt} does not match ${ext}`);
   // one file goes into a folder that is there (--markers makes its folder)
-  if (!fs.existsSync(path.dirname(out))) fail('WRITE_FAILED', `${path.dirname(out)} does not exist`);
+  if (!(await exists(path.dirname(out)))) fail('WRITE_FAILED', `${path.dirname(out)} does not exist`);
   return { fmt, files: [[...(part || span(c, end)), out]] };
 }
 // --clip K (with --track N): that clip alone from its start to its end, as its track sounds (이 클립만 내보내기)
@@ -127,9 +127,9 @@ async function exportMix(c) {
   const tracks = only ? [{ ...only, mute: false, solo: false, ...(one && { clips: [one.x] }) }] : c.p.tracks;
   const end = E.projectEnd(tracks), sr = c.p.sampleRate;
   if (!end) fail('NOTHING_TO_EXPORT', only ? `track ${c.o.track} has no sound` : 'the project has no sound');
-  const { fmt, files } = exportPlan(c, end, one && one.part);
+  const { fmt, files } = await exportPlan(c, end, one && one.part);
   const paths = uniquePaths(files.map((x) => x[2]));
-  checkOverwrite(c, paths);
+  await checkOverwrite(c, paths);
   const written = [];
   await writeAll(paths, async (i) => {
     const [a, b] = files[i], ch = await c.audio.mixdown(tracks, c.p.master, a, b, sr);
@@ -147,8 +147,8 @@ const VERBS = [
   { name: 'new', usage: 'new <project> [--rate 44100|48000]',
     about: 'create an empty project (refuses an existing file)', write: true, live: 'sori live run newProject',
     args: ['project'], flags: { rate: [44100, 48000] },
-    run(c) {
-      if (fs.existsSync(c.a.project)) fail('EXISTS', `${c.a.project} already exists`);
+    async run(c) {
+      if (await exists(c.a.project)) fail('EXISTS', `${c.a.project} already exists`);
       c.p = state.project = newProjectData(c.o.rate || 48000);
       return { project: c.a.project, sampleRate: c.p.sampleRate };
     } },

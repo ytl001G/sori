@@ -161,20 +161,8 @@ ipcMain.handle('disk', async (_e, op, ...a) => {
     return { value: await require('./src/core/disk').disk()[op](...a) };
   } catch (e) { return { error: { message: e.message, code: e.code } }; }
 });
-if (SMOKE) smokeHooks();
-// smoke only: its steps check files with fs.*Sync (sync IPC) and run the CLI as a child process
-function smokeHooks() {
-  const fs = require('fs');
-  const SYNC = new Set(['writeFileSync', 'readFileSync', 'existsSync', 'readdirSync', 'mkdirSync', 'mkdtempSync',
-    'statSync', 'rmSync', 'utimesSync', 'copyFileSync']);
-  ipcMain.on('fs-sync', (e, op, ...a) => {
-    try {
-      if (!SYNC.has(op)) throw new Error('not a smoke fs op: ' + op);
-      let v = fs[op](...a);
-      if (op === 'statSync') v = { size: v.size, mtimeMs: v.mtimeMs, dir: v.isDirectory() };
-      e.returnValue = { value: v };
-    } catch (err) { e.returnValue = { error: { message: err.message, code: err.code } }; }
-  });
+// smoke only: its steps run the CLI as a child process
+if (SMOKE) {
   ipcMain.handle('cli-run', (_e, cwd, ...argv) => new Promise((res) => require('child_process').execFile(
     process.env.npm_node_execpath || 'node', [path.join(__dirname, 'src/cli/sori.js'), ...argv],
     { cwd, env: process.env, timeout: 60000 }, (err, out, stderr) => res({ out, err: String(stderr || err || '') }))));

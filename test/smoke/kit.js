@@ -1,6 +1,6 @@
 // What every smoke step uses (test/smoke.js runs the steps). Dialogs are stubbed: modal -> its fields' values
 // (+ stub.modal), toast -> recorded, save/folder dialogs -> stub.save / stub.dir, D.ask -> stub.ask or its go-on answer
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const host = require('../../src/ui/host');
 const D = require('../../src/ui/dialogs');
@@ -10,7 +10,7 @@ const engine = require('../../src/audio/engine');
 const { state } = require('../../src/core/state');
 
 const log = [], errors = [], toasts = [];
-const dir = fs.mkdtempSync(path.join(host.test.tmpdir, 'sori-smoke-'));
+const dir = path.join(host.test.tmpdir, `sori-smoke-${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`);
 const stub = { modal: {}, save: null, dir: null };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // DOM views render in the frame loop
@@ -34,7 +34,8 @@ const wav = path.join(dir, 'tone.wav');
 const packaged = host.root.includes('.asar'); // the installed app has no node/electron to run the CLI with
 const shots = process.env.SORI_SHOTS; // a folder: the screenshot steps run and write there
 
-function install() {
+async function install() {
+  await disk().mkdir(dir);
   window.addEventListener('error', (e) => errors.push('window error: ' + e.message));
   window.addEventListener('unhandledrejection', (e) => errors.push('unhandled: ' + (e.reason && e.reason.message)));
   D.modal = stubModal;
@@ -51,7 +52,7 @@ function install() {
     return invokeOrig(ch, ...a);
   };
   D.ask = stubAsk;
-  fs.writeFileSync(wav, IO.encodeWav([tone(440), tone(660)], sr, 16));
+  await disk().writeFile(wav, IO.encodeWav([tone(440), tone(660)], sr, 16));
 }
 async function step(name, fn) {
   const before = errors.length, t = performance.now();

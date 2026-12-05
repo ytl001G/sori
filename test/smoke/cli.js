@@ -1,6 +1,6 @@
 // Smoke steps: the AI command line: file commands and live (dev runs only: the installed app has no node). Script
 // projects: cliscript.js.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const D = require('../../src/ui/dialogs');
@@ -46,7 +46,7 @@ module.exports = [
     ok(await cli('apply', 'cli.vproj', 'fxNormalize', '--db', '-3'), 'apply');
     ok(await cli('fx', 'cli.vproj', '--master', 'limiter', '--preset', '기본'), 'fx');
     const ex = ok(await cli('export', 'cli.vproj', 'cli.wav'), 'export');
-    const bytes = fs.statSync(path.join(dir, 'cli.wav')).size;
+    const bytes = (await disk().stat(path.join(dir, 'cli.wav'))).size;
     console.log(`cli export: ${ex.files[0].frames} frames, ${bytes} bytes`);
     assert(ex.files[0].frames === 2 * sr && bytes === 44 + 2 * sr * 4, 'export frames ' + ex.files[0].frames + ' bytes '
       + bytes);
@@ -102,10 +102,10 @@ module.exports = [
     let r;
     // --path answers the file window, --yes the app's question: the CLI can do everything the user can
     r = await cli('live', 'run', 'saveAs', '--path', 'live-copy.vproj');
-    assert(r.ok && state.filePath === copy && fs.existsSync(copy) && !state.dirty, 'saveAs --path '
+    assert(r.ok && state.filePath === copy && (await exists(copy)) && !state.dirty, 'saveAs --path '
       + JSON.stringify(r));
     r = await cli('live', 'run', 'saveAs', '--path', 'live-copy.txt');
-    assert(r.error === 'BAD_ARG' && /\.vproj/.test(r.message) && !fs.existsSync(path.join(dir, 'live-copy.txt')),
+    assert(r.error === 'BAD_ARG' && /\.vproj/.test(r.message) && !(await exists(path.join(dir, 'live-copy.txt'))),
       'saveAs --path with another file type: ' + JSON.stringify(r));
     r = await cli('live', 'run', 'toggleSnap');
     assert(r.ok && !r.edited, 'a view toggle is not an edit: ' + JSON.stringify(r)); await C.run('toggleSnap');
@@ -201,7 +201,7 @@ module.exports = [
   }, 'dev'],
   ['CLI live batch: the lines are one undo step; --check and a failing line leave the project alone', async () => {
     const d = history.depth(), n0 = T().length, keep = T(), f = path.join(dir, 'live-batch.txt');
-    fs.writeFileSync(f, `track add --name 묶음A\nimport "${wav}"\nmarker add --at 0.5 --name 묶음\n`);
+    await disk().writeFile(f, `track add --name 묶음A\nimport "${wav}"\nmarker add --at 0.5 --name 묶음\n`);
     let r = await cli('live', 'batch', f, '--check');
     assert(r.ok && r.dryRun && r.waves.length === 3 && T() === keep && history.depth() === d,
       'live batch --check ' + JSON.stringify(r));
@@ -211,7 +211,7 @@ module.exports = [
     'live batch ' + JSON.stringify(r));
     await C.run('undo');
     assert(T().length === n0 && !state.project.markers.some((m) => m.name === '묶음'), 'one undo, the whole batch');
-    fs.writeFileSync(f, 'track add\ntrack remove --track 99\n');
+    await disk().writeFile(f, 'track add\ntrack remove --track 99\n');
     const was = T();
     r = await cli('live', 'batch', f);
     assert(r.error === 'NO_TRACK' && r.line === 2 && T() === was, 'failing live batch ' + JSON.stringify(r));

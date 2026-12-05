@@ -1,6 +1,6 @@
 // Screenshots for docs/ui-guide.md (only with SORI_SHOTS): the app's layout with each area outlined and labeled
 // with its size as measured in this run, so the picture follows the app. Copy layout*.png to docs/images/.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const E = require('../../src/core/edit');
@@ -88,7 +88,7 @@ module.exports = [
   }, 'shots'],
   ['layout picture: a script project, areas measured', async () => {
     const txt = path.join(dir, '배치대본.txt');
-    fs.writeFileSync(txt, '철수: 오늘은 날씨가 맑아요\n영희: 산책하기 좋겠네요\n철수: 같이 갈래요?\n');
+    await disk().writeFile(txt, '철수: 오늘은 날씨가 맑아요\n영희: 산책하기 좋겠네요\n철수: 같이 갈래요?\n');
     await C.importScript(txt);
     await C.run('addTrack'); await C.run('addTrack');
     state.project.tracks = T().map((t, i) => ({ ...t, clips: [clip(1.4 + i * 0.3, 170 + i * 20, false, 0, t.name)] }));

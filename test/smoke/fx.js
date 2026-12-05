@@ -1,5 +1,5 @@
 // Smoke steps: Effects, playback, export, the effect chain in the mix, clip volume and fades.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const E = require('../../src/core/edit');
@@ -93,13 +93,13 @@ module.exports = [
   }],
   ['export wav + mp3', async () => {
     stub.save = path.join(dir, 'out.wav'); state.sel.range = null;
-    await C.run('export'); assert(fs.statSync(stub.save).size > 44 + sr * 2 * 2 * 2 - 100, 'wav size');
+    await C.run('export'); assert((await disk().stat(stub.save)).size > 44 + sr * 2 * 2 * 2 - 100, 'wav size');
     stub.save = path.join(dir, 'out.mp3'); stub.modal = { format: 'mp3_192' };
     await C.run('export'); stub.modal = {};
-    const m = fs.readFileSync(stub.save);
+    const m = (await disk().readFile(stub.save));
     assert(m.length > 20000 && m[0] === 0xff && (m[1] & 0xe0) === 0xe0, 'mp3 from the encoding worker: size, sync');
     // the player cuts the encoder's delay and padding (Info/LAME frame): as many samples as the WAV, none late
-    const wavFrames = (fs.statSync(path.join(dir, 'out.wav')).size - 44) / 4;
+    const wavFrames = ((await disk().stat(path.join(dir, 'out.wav'))).size - 44) / 4;
     const bytes = m.buffer.slice(m.byteOffset, m.byteOffset + m.length);
     const back = await new OfflineAudioContext(2, 1, sr).decodeAudioData(bytes);
     assert(back.length === wavFrames, `decoded mp3 length ${back.length} = wav ${wavFrames}`);
@@ -141,11 +141,12 @@ module.exports = [
     assert(rows.includes('이 클립만 내보내기…') && C.cmds.exportClip.enabled(), 'right-click menu ' + rows);
     stub.save = path.join(dir, 'clip.wav'); stub.modal = { format: 'wav16' };
     await C.run('exportClip'); stub.modal = {};
-    const frames = () => (fs.statSync(stub.save).size - 44) / 4, n = frames();
+    const frames = async () => ((await disk().stat(stub.save)).size - 44) / 4, n = await frames();
     state.sel.clipIds = new Set([a.id]); stub.save = path.join(dir, 'clip0.wav'); stub.modal = { format: 'wav16' };
     await C.run('exportClip'); stub.modal = {};
     // each file is its clip alone: the same effect tail after each
-    assert(n - x.length === frames() - a.length && frames() - a.length >= 0, `clip frames ${n} ${frames()}`);
+    const m = await frames();
+    assert(n - x.length === m - a.length && m - a.length >= 0, `clip frames ${n} ${m}`);
     state.sel.clipIds = new Set(); assert(!C.cmds.exportClip.enabled(), 'greyed without one clip');
     await C.run('undo'); assert(T()[0].clips[0] === x0, 'undo the split');
   }],
@@ -154,11 +155,11 @@ module.exports = [
     C.mixer(t0.id, { mute: true }); state.sel.range = null; state.sel.activeTrackId = t0.id;
     stub.save = path.join(dir, 'track.wav'); stub.modal = { format: 'wav16', tracks: 'cur', range: 'all' };
     await C.run('export');
-    const n = (fs.statSync(stub.save).size - 44) / 4; // 16-bit stereo frames
+    const n = ((await disk().stat(stub.save)).size - 44) / 4; // 16-bit stereo frames
     assert(Math.abs(n - E.projectEnd([t0])) < sr * 0.05, 'track frames ' + n);
     state.sel.activeTrackId = empty.id; stub.save = path.join(dir, 'empty.wav');
     await C.run('export'); stub.modal = {};
-    assert(!fs.existsSync(stub.save), 'empty track wrote a file');
+    assert(!(await exists(stub.save)), 'empty track wrote a file');
     C.mixer(t0.id, { mute: false }); await C.run('undo'); // the added track
     assert(!T().some((t) => t.id === empty.id), 'cleanup');
   }],

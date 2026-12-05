@@ -1,5 +1,5 @@
 // Smoke steps: Mixer, effect panel, markers, recording, settings, shortcuts, spectrogram, snap.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const C = require('../../src/ui/commands');
 const D = require('../../src/ui/dialogs');
 const engine = require('../../src/audio/engine');
@@ -77,7 +77,7 @@ module.exports = [
     // the last export picked mp3
     state.sel.range = null; stub.dir = dir; stub.modal = { range: 'markers', format: 'wav16' };
     await C.run('export'); stub.modal = {};
-    const files = fs.readdirSync(dir).filter((f) => /^\d+ .*\.wav$/.test(f));
+    const files = (await disk().readdir(dir)).filter((f) => /^\d+ .*\.wav$/.test(f));
     assert(files.length === C.markerSegments().length && files.length === 3, 'files ' + files);
     await C.run('undo'); await C.run('undo'); assert(state.project.markers.length === 0, 'undo add');
   }],

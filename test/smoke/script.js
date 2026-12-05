@@ -1,5 +1,5 @@
 // Smoke steps: script recording mode end to end. The steps build on each other: one script project, its takes.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const MN = require('../../src/ui/menus');
@@ -25,7 +25,7 @@ const noting = async (o) => { note = o.note || ''; return stubModal(o); };
 
 module.exports = [
   ['script mode: 대본 넣기 on a plain project (warned), undo / redo, the list and line bar', async () => {
-    fs.writeFileSync(txt, '# 1화\n철수: (화가 나서) 너 뭐야!\n영희-005: 안녕\n철수: 둘째 대사\n');
+    await disk().writeFile(txt, '# 1화\n철수: (화가 나서) 너 뭐야!\n영희-005: 안녕\n철수: 둘째 대사\n');
     D.modal = noting;
     const plainTracks = T().length, plainPath = state.filePath;
     assert(plainTracks > 0, 'the step before leaves tracks');
@@ -200,27 +200,27 @@ module.exports = [
       'reopen');
   }],
   ['script mode: re-import (new script is the base), per-line export of ★ takes', async () => {
-    fs.writeFileSync(txt, '철수: 너 뭐냐고!\n영희-005: 반가워\n영희: 새 대사\n');
+    await disk().writeFile(txt, '철수: 너 뭐냐고!\n영희-005: 반가워\n영희: 새 대사\n');
     await C.importScript(txt); // 대본 넣기 in a script project: the new script is the base
     assert(names().join() === '철수-001,영희-005,영희-006' && C.takeCount() === 2, 're-import ' + names());
     await C.run('undo'); assert(names().join() === '철수-001,영희-005,철수-002', 'undo re-import'); await C.run('redo');
     const step = history.top();
     await C.importScript(txt); // the same script again
     assert(history.top() === step && toasts[toasts.length - 1] === '대본에서 바뀐 대사가 없어요', 'same script: no step');
-    stub.dir = path.join(dir, 'lines'); fs.mkdirSync(stub.dir);
+    stub.dir = path.join(dir, 'lines'); await disk().mkdir(stub.dir);
     await C.run('export'); // 전체: a new folder (project, time), a folder per character in it
-    const [top] = fs.readdirSync(stub.dir), out = fs.readdirSync(path.join(stub.dir, top, '철수'));
+    const [top] = (await disk().readdir(stub.dir)), out = (await disk().readdir(path.join(stub.dir, top, '철수')));
     assert(/ 대사 \d{4}-\d\d-\d\d \d\d-\d\d$/.test(top) && out.join() === '철수-001.wav', 'files ' + top + ' ' + out);
     assert(toasts[toasts.length - 1].includes('다시 녹음 필요 1개도 들어갔어요'), 'a redo line with ★ is exported and told: '
       + toasts[toasts.length - 1]);
-    const frames = (fs.statSync(path.join(stub.dir, top, '철수', out[0])).size - 44) / 4;
+    const frames = ((await disk().stat(path.join(stub.dir, top, '철수', out[0]))).size - 44) / 4;
     assert(Math.abs(frames - 2 * sr) < sr * 0.05, '★ take only: ' + frames / sr + ' s');
     await C.run('export'); // again: a folder of its own, nothing overwritten (same minute: '(2)')
-    const now = fs.readdirSync(stub.dir), other = now.find((x) => x !== top);
+    const now = (await disk().readdir(stub.dir)), other = now.find((x) => x !== top);
     assert(now.length === 2 && (other === top + ' (2)' || !other.startsWith(top)), 'folders ' + now);
   }],
   ['script mode: 대사별 내보내기 캐릭터 고르기 (several characters, opens with the current one)', async () => {
-    stub.dir = path.join(dir, 'lines2'); fs.mkdirSync(stub.dir);
+    stub.dir = path.join(dir, 'lines2'); await disk().mkdir(stub.dir);
     const rows = () => [...document.querySelectorAll('#modal-layer .field')];
     const row = (n) => rows().find((r) => r.firstChild.textContent === n);
     const btn = (r, t) => [...row(r).querySelectorAll('button')].find((b) => b.textContent.startsWith(t));
@@ -236,8 +236,8 @@ module.exports = [
       btn('캐릭터', '영희').click(); assert(on().join() === '철수', 'a second click lets go: ' + on());
       btn('캐릭터', '영희').click(); assert(on().length === 2, 'both: ' + on());
       ok(); await p;
-      const [top] = fs.readdirSync(stub.dir), got = fs.readdirSync(path.join(stub.dir, top, '철수')).join();
-      assert(fs.readdirSync(path.join(stub.dir, top)).join() === '철수' && got === '철수-001.wav'
+      const [top] = await disk().readdir(stub.dir), got = (await disk().readdir(path.join(stub.dir, top, '철수'))).join();
+      assert((await disk().readdir(path.join(stub.dir, top))).join() === '철수' && got === '철수-001.wav'
         && toasts[toasts.length - 1].includes('녹음 안 한 대사 2개는 건너뛰었어요'), 'files + ' + toasts[toasts.length - 1]);
       p = C.run('export'); await painted();
       btn('범위', '캐릭터 고르기').click(); btn('캐릭터', cur().char).click(); ok(); await p;

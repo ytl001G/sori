@@ -256,7 +256,7 @@ async function main(argv) {
     if (app && !app.open) return out(app);
     if (app) return out(await inApp(argv, job, app.dirty));
   }
-  const audio = job.verb.audio || (job.verb.name === 'batch' && require('./batch').needsAudio(job.pos[1]));
+  const audio = job.verb.audio || (job.verb.name === 'batch' && await require('./batch').needsAudio(job.pos[1]));
   out(audio ? await headless(argv) : await V.execute(argv));
 }
 

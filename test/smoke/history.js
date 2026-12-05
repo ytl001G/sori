@@ -1,5 +1,5 @@
 // Smoke steps: 실행취소 기록 (the right panel's second tab, F6) and folding the line list (F7).
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const S = require('../../src/core/settings');
@@ -59,7 +59,7 @@ module.exports = [
   }, 'dev'],
   ['대사 목록 접기: F7 and the two buttons, the timeline gets the room, remembered; off in normal projects', async () => {
     assert(!C.cmds.toggleLines.enabled(), 'F7 does nothing in a normal project');
-    fs.writeFileSync(path.join(dir, 'fold.txt'), '철수: 하나\n영희: 둘\n');
+    await disk().writeFile(path.join(dir, 'fold.txt'), '철수: 하나\n영희: 둘\n');
     await C.importScript(path.join(dir, 'fold.txt'));
     await painted();
     const w = () => $('#timeline-wrap').getBoundingClientRect().width, open = w();
@@ -81,7 +81,7 @@ module.exports = [
   ['대사 목록 접기: lines moved while folded are in sight when it opens; 실행취소 기록 stops at a step a recording keeps',
     async () => {
       const long = Array.from({ length: 80 }, (_, i) => '철수: 대사 ' + i).join('\n');
-      fs.writeFileSync(path.join(dir, 'long.txt'), long);
+      await disk().writeFile(path.join(dir, 'long.txt'), long);
       await C.importScript(path.join(dir, 'long.txt')); await painted();
       press('F7'); await painted();
       for (let i = 0; i < 60; i++) await C.run('nextLine');

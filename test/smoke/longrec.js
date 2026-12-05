@@ -1,5 +1,5 @@
 // Smoke steps: 이어 녹음 (Shift+R, N, Shift+N) and the 긴 녹음 나누기 window, on a fresh script project.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const LR = require('../../src/ui/commands/longrec');
@@ -32,7 +32,7 @@ let review = null; // the open 나누기 window's promise, across the steps belo
 module.exports = [
   ['이어 녹음: Shift+R, N cues the next line, Shift+N takes it back; stopping opens the window, 닫기 asks', async () => {
     const txt = path.join(dir, '긴대본.txt');
-    fs.writeFileSync(txt, '철수: 하나\n철수: 둘\n철수: 셋\n');
+    await disk().writeFile(txt, '철수: 하나\n철수: 둘\n철수: 셋\n');
     await C.importScript(txt);
     assert(s() && s().lines.length === 3, 'script');
     const rows = (await rowsOf('record')).join();

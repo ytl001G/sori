@@ -9,7 +9,7 @@ const { readScript } = require('../core/scriptfile');
 const { describe, describeScript } = require('../core/summary');
 const { state, makeTrack, newProjectData } = require('../core/state');
 const { writeAtomic, writeAtomicSync } = require('../core/safewrite');
-const { uniquePaths, newFolders } = require('../core/disk');
+const { disk, exists, uniquePaths, newFolders } = require('../core/disk');
 const { pool, RENDERS } = require('../core/pool');
 const W = require('../core/workers');
 
@@ -163,8 +163,9 @@ function hexColor(v) {
   return '#' + m[1].toUpperCase();
 }
 // the app asks "같은 이름의 파일 n개가 이미 있어요. 덮어쓸까요?"; the CLI cannot ask, so it refuses unless --overwrite
-function checkOverwrite(c, files) {
-  const there = files.filter((f) => fs.existsSync(f));
+async function checkOverwrite(c, files) {
+  const there = [];
+  for (const f of files) if (await exists(f)) there.push(f);
   if (!there.length || c.o.overwrite) return;
   const some = there.slice(0, 3).map((f) => path.basename(f)).join(', ') + (there.length > 3 ? ', …' : '');
   fail('EXISTS', `${there.length} file(s) already exist (${some}); add --overwrite to replace them`);
@@ -177,17 +178,17 @@ async function writeAll(files, make, k = RENDERS) {
   const write = async (f, act) => { try { await act(); } catch (e) { fail('WRITE_FAILED', `${f}: ${e.message}`); } };
   try {
     for (const d of new Set(files.map((f) => path.dirname(f)))) {
-      await write(d, () => fs.promises.mkdir(d, { recursive: true }));
+      await write(d, () => disk().mkdir(d));
     }
     await pool(files.length, k, async (i) => {
       const data = await make(i);
       await write(files[i], () => writeAtomic(files[i] + '.part', data));
       done.push(files[i]);
     });
-    for (const f of done) await write(f, () => fs.promises.rename(f + '.part', f));
+    for (const f of done) await write(f, () => disk().rename(f + '.part', f));
   } catch (e) {
-    for (const f of done) fs.rmSync(f + '.part', { force: true });
-    for (const d of made) try { fs.rmdirSync(d); } catch { /* not empty */ }
+    for (const f of done) await disk().rm(f + '.part');
+    for (const d of made) await disk().rmdir(d).catch(() => {}); // not empty
     throw e;
   }
 }
@@ -195,7 +196,7 @@ async function writeAll(files, make, k = RENDERS) {
 async function decodeFiles(c, files) {
   const decoded = [];
   for (const f of files) {
-    if (!fs.existsSync(f)) fail('NO_FILE', `${f} does not exist`);
+    if (!(await exists(f))) fail('NO_FILE', `${f} does not exist`);
     try { decoded.push({ f, ch: await c.audio.decode(f, c.p.sampleRate) }); } catch {
       fail('DECODE_FAILED', `${f}: cannot read this audio file (WAV, MP3, FLAC, OGG, M4A work)`);
     }
@@ -204,7 +205,7 @@ async function decodeFiles(c, files) {
 }
 const baseName = (f) => path.basename(f).replace(/\.[^.]+$/, '');
 async function scriptFile(file) {
-  if (!fs.existsSync(file)) fail('NO_FILE', `${file} does not exist`);
+  if (!(await exists(file))) fail('NO_FILE', `${file} does not exist`);
   let got;
   try { got = await readScript(file); } catch (e) { fail('READ_FAILED', `${file}: ${e.message}`); }
   if (!got.lines.length) {

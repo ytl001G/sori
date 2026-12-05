@@ -1,5 +1,5 @@
 // Smoke steps: screenshots into SORI_SHOTS (only when it is set).
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const D = require('../../src/ui/dialogs');
@@ -12,7 +12,7 @@ const esc = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Es
 const menus = () => require('../../src/ui/menus');
 // design trial: light-theme token sets from a JSON file (SORI_VARIANTS), a voice-like clip on track 2
 async function variants() {
-  const vars = JSON.parse(fs.readFileSync(process.env.SORI_VARIANTS, 'utf8')), st = document.createElement('style');
+  const vars = JSON.parse(await disk().readText(process.env.SORI_VARIANTS)), st = document.createElement('style');
   document.head.append(st);
   const vc = Float32Array.from({ length: sr * 1.6 }, (_, i) => {
     const s = i / sr, env = Math.max(0, Math.sin(Math.PI * s * 3.2)) ** 2 * (0.55 + 0.45 * Math.sin(s * 7));

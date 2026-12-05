@@ -1,6 +1,6 @@
 // Smoke steps: Ctrl+F 찾기 — the box on a normal project (tracks, 고급 clips / markers) and on a script project (the
 // listed lines only), and sori live find.
-const fs = require('fs');
+const { disk, exists } = require('../../src/core/disk');
 const path = require('path');
 const C = require('../../src/ui/commands');
 const E = require('../../src/core/edit');
@@ -60,7 +60,7 @@ module.exports = [
     }],
   ['Ctrl+F on a script project: the listed lines only (number, text; memo with 고급); live find', async () => {
     const txt = path.join(dir, '찾기대본.txt');
-    fs.writeFileSync(txt, '철수: 오늘은 날씨가 맑아요\n영희: 산책하기 좋겠네요\n철수: 같이 갈래요?\n');
+    await disk().writeFile(txt, '철수: 오늘은 날씨가 맑아요\n영희: 산책하기 좋겠네요\n철수: 같이 갈래요?\n');
     await C.importScript(txt);
     const name = () => SCR.lineName(C.curLine());
     C.setScriptView({ char: '철수' });
