@@ -2,7 +2,7 @@
 // [name, fn, when?] and run in this order on one app session (later steps build on earlier ones). kit.js holds the
 // stubs and helpers. when: 'dev' = not in the installed app, 'shots' = only with SORI_SHOTS set.
 const fs = require('fs');
-const { ipcRenderer } = require('electron');
+const host = require('../src/ui/host');
 const K = require('./smoke/kit');
 
 // SORI_PERF=<a copy of a .vproj>: only the speed steps (perf.js); SORI_FUZZ=<actions>: only random editing (fuzz.js)
@@ -20,7 +20,7 @@ async function run() {
   }
   fs.rmSync(K.dir, { recursive: true, force: true });
   K.log.push(...K.errors.map((e) => '  ! ' + e));
-  ipcRenderer.send('smoke-done', K.errors.length === 0, K.log.join('\n'));
+  host.send('smoke-done', K.errors.length === 0, K.log.join('\n'));
 }
 
 module.exports = { run };

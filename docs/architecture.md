@@ -3,6 +3,8 @@
 ## Stack
 - Electron 45 (Chromium + Node 22). Renderer has `nodeIntegration: true`, `contextIsolation: false`
   because it only ever loads local files and needs `fs` + npm modules directly. Never load remote URLs.
+  Every Electron call of the screen (ipcRenderer, webFrame, webUtils, argv) goes through `src/ui/host.js`, so a later
+  host (Tauri: same screen in WebView2, Rust in place of main.js) replaces one file; `fs` and `path` are next.
   `backgroundThrottling: false`: loop playback (redraw-loop tick) and the metronome pump (25 ms timer) must keep
   running when the window is covered or minimized; Chromium would otherwise pause rAF and slow timers to 1/s.
 - Plain JS, CommonJS modules, no bundler, no framework. Rendering: one `<canvas>` for the timeline,
@@ -14,6 +16,7 @@
 | Package | Why |
 |---|---|
 | `electron`, `electron-builder` (dev) | app runtime, Windows installer |
+| `@tauri-apps/cli` (dev) | the Tauri command line, for the planned move from Electron to Tauri (same screen in WebView2, a Rust shell in place of main.js: a far smaller installer); not used by the app yet |
 | `acorn` (dev) | parses JS for the size-limit check (`test/standards.js`): function lengths need real parsing (regex counting breaks on strings, regexes and template literals); no dependencies of its own |
 | `@breezystack/lamejs` | MP3 encoding (Chromium cannot encode MP3). Required by file path `dist/lamejs.js` (ESM via require(esm)); the CJS entry exports nothing and "exports" blocks the subpath |
 | `soundtouchjs` | tempo change without pitch change and vice versa (WSOLA + rate transposer) |
@@ -146,6 +149,8 @@ src/ui/
                         (undoable), any file command on the open project (verb -> commands.takeProject); run.js = sori
                         live run, a menu command like the user (values fill its dialog, --path, --yes); settings.js =
                         sori live settings, everything the app remembers, checked like the 설정 window
+  host.js               the screen's only door to its host (Electron now): invoke/send/on to main.js, zoom, dropped
+                        file paths, argv; core/state.js gets its set-dirty hook through `onDirty`
   menus.js              top-bar dropdown menus + context menus
   dialogs.js            modal (fields + presets + extra editor), sheet (settings, shortcuts), toast, busy
   controls.js           row / choice / switch controls (설정 window, 나누기 window)
@@ -287,17 +292,17 @@ Every value is validated on load (`validate`); bad values fall back to defaults.
    export): an edge against silence fades over 2 * EDGE; edits leave it out, or every effect would bake it in again.
 
 ## Edit semantics (edit.js)
-- `splitAt(track, f)`: every clip strictly containing `f` becomes two clips. The left piece keeps the
+- `splitAt(clips, f)`: every clip strictly containing `f` becomes two clips. The left piece keeps the
   fade-in, the right piece keeps the fade-out (each clamped to its length).
-- `rippleDelete(track, a, b)`: split at a and b, drop clips inside, shift clips with `start >= b` by `-(b-a)`.
-- `insertGap(track, f, len)`: split at f, shift clips with `start >= f` by `+len`.
-- `clearRange(track, a, b)`: split at a and b, drop clips inside (no shift) — "무음 처리".
-- `keepRange(track, a, b)`: drop everything outside [a, b).
-- `renderRegion(track, a, b)`: sum of clip envelopes × samples over [a, b) into new channels (gaps = 0).
+- `rippleDelete(clips, a, b)`: split at a and b, drop clips inside, shift clips with `start >= b` by `-(b-a)`.
+- `insertGap(clips, f, len)`: split at f, shift clips with `start >= f` by `+len`.
+- `clearRange(clips, a, b)`: split at a and b, drop clips inside (no shift) — "무음 처리".
+- `keepRange(clips, a, b)`: drop everything outside [a, b).
+- `renderRegion(clips, a, b)`: sum of clip envelopes × samples over [a, b) into new channels (gaps = 0).
 - `replaceRegion(clips, a, b, ch, name, ripple)`: clearRange then add one clip at a. `ripple=true`
   (tempo): clips after b shift by the length change. `ripple=false` (reverb/echo tail): the longer
   result overlays what follows (summed in playback), nothing shifts.
-- `merge(track, clipIds)`: renderRegion over the clips' span -> one clip (fades baked in).
+- `merge(clips, clipIds)`: renderRegion over the clips' span -> one clip (fades baked in).
 - `trimClip(clip, edge, f)`: move left/right edge within [0, src length]; fades are clamped.
 - `remapFrame(f, a, b, newLen)`: where frame f lands after [a, b) becomes newLen long (delete = 0,
   insert = a == b). Markers use it, but only when the edit covers **every** track;
@@ -692,7 +697,7 @@ window (IPC `live` with an id; reply on `live-reply`); `live.js` answers one req
   100 characters) and `D.modal` is restored right after, so later dialogs are the user's. Toasts during the run are copied
   into the reply. `edited` = another project, or the top of the undo stack changed (`history.top`). The edit is the command's own
   `history.commit()` step, so Ctrl+Z undoes it. No eval anywhere. `--path` (absolute paths, resolved by the CLI) answers
-  `open-dialog` / `save-dialog` by swapping `ipcRenderer.invoke` for the run, and `--yes` answers every `D.ask` with its
+  `open-dialog` / `save-dialog` by swapping `host.invoke` for the run, and `--yes` answers every `D.ask` with its
   `yes` value (the go-on answer); with `--yes`
   `D.modal` stays answered (defaults) until the command ends. Saving onto an existing file without `--yes` asks the user.
 - `verb`: a file command (`verbs.parse(argv, live)`: no `<project>`) runs through `verbs.execute(argv, { on: copy })` on a

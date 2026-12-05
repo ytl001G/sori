@@ -2,7 +2,7 @@
 // menu commands (run.js), the file commands on the open project (verb), the settings (settings.js), the line
 // list, the selection. The user sees it happen; Ctrl+Z undoes edits.
 const path = require('path');
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const engine = require('../../audio/engine');
 const V = require('../../cli/verbs');
 const C = require('../commands');
@@ -218,7 +218,7 @@ function handle(req) {
 
 // one request at a time, in order: a command waiting for its dialog holds the next one back
 let queue = Promise.resolve();
-ipcRenderer.on('live', (_e, id, req) => {
+host.on('live', (id, req) => {
   queue = queue.then(() => handle(req)).catch((e) => ({ ok: false, error: 'FAILED', message: e.message }))
-    .then((res) => ipcRenderer.send('live-reply', id, res));
+    .then((res) => host.send('live-reply', id, res));
 });

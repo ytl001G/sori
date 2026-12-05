@@ -1,6 +1,6 @@
 // Entry: applies settings, wires views, shortcuts, autosave and the redraw loop.
 const icons = require('./icons');
-const { state, history, newProjectData, changed } = require('../core/state');
+const { state, history, newProjectData, changed, onDirty } = require('../core/state');
 const S = require('../core/settings');
 const K = require('../core/shortcuts');
 const C = require('./commands');
@@ -19,14 +19,16 @@ const IO = require('../core/fileio');
 const engine = require('../audio/engine');
 const { projectEnd } = require('../core/edit');
 
-const SMOKE = process.argv.includes('--smoke');
+const host = require('./host');
+const SMOKE = host.args.includes('--smoke');
+onDirty((v) => host.send('set-dirty', v));
 
 // ---------- settings -> app ----------
 let autosaveTimer = 0;
 function apply(s, keys) {
   const has = (k) => !keys || keys.includes(k);
   if (has('theme')) document.documentElement.dataset.theme = s.theme;
-  if (has('zoom')) require('electron').webFrame.setZoomFactor(s.zoom / 100);
+  if (has('zoom')) host.zoom(s.zoom);
   if (has('laneH')) {
     state.view.laneH = s.laneH;
     document.documentElement.style.setProperty('--lane', s.laneH + 'px');
@@ -207,7 +209,7 @@ if (SMOKE) require('../../test/smoke').run();
 else { // crash recovery first, then the .vproj Sori was started with (double-click)
   engine.whenReady().then(async () => {
     await C.recoverAutosave();
-    const f = await require('electron').ipcRenderer.invoke('start-file');
+    const f = await host.invoke('start-file');
     if (f) await C.openProject(f);
     C.backupNow(); // tidies the backups (30 days) now, not only after 10 min
   });

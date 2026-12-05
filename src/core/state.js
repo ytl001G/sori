@@ -168,10 +168,10 @@ function setDirty(v) {
   tellMain(); changed();
 }
 function setHolding(v) { state.holding = v; tellMain(); changed(); }
-function tellMain() {
-  const { ipcRenderer } = require('electron'); // undefined under plain Node (tests)
-  if (ipcRenderer) ipcRenderer.send('set-dirty', state.dirty || !!state.holding);
-}
+// the screen hands in how to tell its host (core never requires ui); a no-op under plain Node (tests)
+let tell = () => {};
+const onDirty = (f) => { tell = f; };
+function tellMain() { tell(state.dirty || !!state.holding); }
 
 // views subscribe; app batches redraw
 function changed() { for (const f of state.listeners) f(); }
@@ -187,5 +187,5 @@ const sortByName = (tracks) => [...tracks].sort((x, y) => NAMES.compare(x.name, 
 
 module.exports = {
   state, history, makeTrack, sortByName, newProjectData, setDirty, setHolding, changed, tidySel, trackById, trackIndex,
-  sr, COLORS,
+  sr, COLORS, onDirty,
 };

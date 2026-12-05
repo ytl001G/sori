@@ -1,6 +1,6 @@
 // 내보내기: the mix (all tracks or the current one; whole, selection or one file per marker segment) and, in a script
 // project, 대사별 내보내기 (one file per line's ★ take).
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const fs = require('fs');
 const path = require('path');
 const E = require('../../core/edit');
@@ -72,7 +72,7 @@ async function writeAll(list, busyText, render, k = RENDERS) {
   return r !== D.STOPPED;
 }
 const pickFolder = async (title) => {
-  const r = await ipcRenderer.invoke('open-dialog', { title, properties: ['openDirectory', 'createDirectory'] });
+  const r = await host.invoke('open-dialog', { title, properties: ['openDirectory', 'createDirectory'] });
   return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
 };
 
@@ -117,7 +117,7 @@ async function exportMix(v, ext, only, tracks) {
 }
 // one file: the save window (name offered), then [a, b) of the tracks rendered and written
 async function saveRender(fmt, ext, name, a, b, tracks) {
-  const out = await ipcRenderer.invoke('save-dialog', {
+  const out = await host.invoke('save-dialog', {
     title: '내보내기', defaultPath: name + ext,
     filters: [ext === '.mp3' ? { name: 'MP3', extensions: ['mp3'] } : { name: 'WAV', extensions: ['wav'] }],
   });

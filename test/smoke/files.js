@@ -1,7 +1,7 @@
 // Smoke steps: Autosave + recovery, save and reopen, the unsaved-changes question.
 const fs = require('fs');
 const path = require('path');
-const { ipcRenderer } = require('electron');
+const host = require('../../src/ui/host');
 const C = require('../../src/ui/commands');
 const D = require('../../src/ui/dialogs');
 const S = require('../../src/core/settings');
@@ -50,7 +50,7 @@ module.exports = [
     assert(S.get().recent[0] === p, 'recent');
     await C.run('newProject'); assert(T().length === 0 && state.project.markers.length === 0, 'new');
     await C.run('insertSilence'); assert(!history.canUndo() && !state.dirty, 'silence with no track: no step');
-    ipcRenderer.emit('open-path', {}, p); // a .vproj double-clicked while Sori runs (main.js second-instance)
+    host.emit('open-path', p); // a .vproj double-clicked while Sori runs (main.js second-instance)
     for (let i = 0; i < 100 && state.filePath !== p; i++) await wait(20);
     assert(state.filePath === p && T().length === n && end() === len, 'reopen');
     const q = state.project;
@@ -101,7 +101,7 @@ module.exports = [
     sel(0, 0.1); await C.run('delete');
     let release;
     const job = D.busy('test', () => new Promise((r) => { release = r; }));
-    ipcRenderer.emit('open-path', {}, p);
+    host.emit('open-path', p);
     await wait(250);
     assert(state.project === kept && !document.querySelector('.dialog.ask'), 'waits for the job');
     release(); await job;

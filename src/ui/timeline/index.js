@@ -1,7 +1,7 @@
 // Timeline canvas: ruler, lanes, clips + waveforms, selection, playhead; mouse interaction.
 // view.js = geometry, colors, zoom, scrolling; paint.js + clips.js = drawing; hit.js = what is under the mouse;
 // mouse.js = press and drag. Here: double click, wheel, context menu, dropped files, wiring.
-const { webUtils } = require('electron');
+const host = require('../host');
 const E = require('../../core/edit');
 const C = require('../commands');
 const V = require('./view');
@@ -68,7 +68,7 @@ function setupDrop(wrap) {
   });
   wrap.addEventListener('drop', (e) => {
     e.preventDefault(); depth = 0; hintEl.hidden = true;
-    const paths = [...e.dataTransfer.files].map((f) => webUtils.getPathForFile(f)).filter(Boolean);
+    const paths = [...e.dataTransfer.files].map((f) => host.pathOf(f)).filter(Boolean);
     if (!paths.length) return;
     const proj = paths.find((p) => p.toLowerCase().endsWith('.vproj'));
     if (proj) return C.openProject(proj);

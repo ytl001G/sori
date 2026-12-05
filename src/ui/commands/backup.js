@@ -2,7 +2,7 @@
 // work as it is goes to <userData>/backups (core/backup.js: newest 10 per project, sound shared in its pool, groups
 // idle 30 days removed). A backup opens as an unsaved project; 저장 suggests the file it came from.
 const path = require('path');
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const BK = require('../../core/backup');
 const IO = require('../../core/fileio');
 const D = require('../dialogs');
@@ -12,7 +12,7 @@ const { state, setDirty } = require('../../core/state');
 
 const EVERY_MS = 10 * 60000;
 let root = null;
-const backupRoot = async () => root || (root = path.join(await ipcRenderer.invoke('user-data'), 'backups'));
+const backupRoot = async () => root || (root = path.join(await host.invoke('user-data'), 'backups'));
 // an unsaved new project is its own group until it is saved
 const unsaved = new WeakMap();
 let seq = 0;

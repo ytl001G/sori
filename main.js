@@ -79,7 +79,8 @@ function createWindow() {
   if (SMOKE) {
     win.webContents.on('console-message', (e) => console.log('[renderer]', e.message));
     if (HIDDEN) win.webContents.setAudioMuted(true); // the AudioContext keeps running, nothing reaches the speakers
-    setTimeout(() => { console.log('smoke timeout'); smokeExit(1); }, 120000);
+    // the whole run (~110 steps) takes 2-3 min on a slow machine; this only catches a step that hangs
+    setTimeout(() => { console.log('smoke timeout'); smokeExit(1); }, 300000);
   }
   // a file dropped outside the timeline must never replace the app page (data loss + node access)
   win.webContents.on('will-navigate', (e) => e.preventDefault());

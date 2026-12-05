@@ -4,7 +4,7 @@
 // window, as with values.
 const fs = require('fs');
 const path = require('path');
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const C = require('../commands');
 const D = require('../dialogs');
 const A = require('../../core/args');
@@ -71,15 +71,15 @@ const fillDialog = (job, realModal) => (opts) => {
 async function run(name, args, { path: pick, yes } = {}) {
   const keys = Object.keys(args || {}), no = refuse(name, keys, pick);
   if (no) return no;
-  const realModal = D.modal, realToast = D.toast, realInvoke = ipcRenderer.invoke, realAsk = D.ask;
+  const realModal = D.modal, realToast = D.toast, realInvoke = host.invoke, realAsk = D.ask;
   const before = [state.project, history.top()];
   const job = { pick, yes, toasts: [], err: null, picked: false, used: !keys.length, given: keys.length ? args : null };
   // shortcut: while the command awaits, a window the user opens in the app is answered the same way; the CLI runs
   // one command at a time and these are short, so the hooks are not tied to the command's own calls.
   if (pick || yes) {
-    ipcRenderer.invoke = (ch, ...a) => {
+    host.invoke = (ch, ...a) => {
       if (pick && (ch === 'open-dialog' || ch === 'save-dialog')) return answerWindow(job, ch, a[0], realInvoke);
-      return realInvoke.call(ipcRenderer, ch, ...a);
+      return realInvoke(ch, ...a);
     };
   }
   if (yes) D.ask = (o) => resolved(o.yes); // --yes: every question gets its go-on answer
@@ -89,7 +89,7 @@ async function run(name, args, { path: pick, yes } = {}) {
     const p = C.run(name);
     if (!yes) D.modal = realModal; // later dialogs (the user's own) are real again
     await p;
-  } finally { D.modal = realModal; D.toast = realToast; ipcRenderer.invoke = realInvoke; D.ask = realAsk; }
+  } finally { D.modal = realModal; D.toast = realToast; host.invoke = realInvoke; D.ask = realAsk; }
   return result(name, job, before);
 }
 function result(name, job, before) {

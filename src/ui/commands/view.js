@@ -1,5 +1,5 @@
 // The 보기 menu: zoom, theme, the settings and shortcut windows, devtools, the context menu from the keyboard.
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const E = require('../../core/edit');
 const S = require('../../core/settings');
 const D = require('../dialogs');
@@ -20,5 +20,5 @@ def('zoomSel', '선택 구간 확대', () => {
 def('toggleTheme', '테마 전환', () => S.set({ theme: S.get().theme === 'dark' ? 'light' : 'dark' }));
 def('settings', '설정…', () => require('../settings').open());
 def('shortcuts', '단축키 보기', () => require('../settings/keys').openShortcuts());
-def('devtools', '개발자 도구', () => ipcRenderer.send('toggle-devtools'));
+def('devtools', '개발자 도구', () => host.send('toggle-devtools'));
 def('contextMenu', '메뉴 열기', () => tl().openContextAtPlayhead());

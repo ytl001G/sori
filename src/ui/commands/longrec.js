@@ -1,6 +1,6 @@
 // 이어 녹음 and 긴 녹음 나누기 (spec §5-5): one long recording (or a long file) -> the 나누기 window -> new takes.
 // While 이어 녹음 runs, N cues the next line (marking the recording) and Shift+N takes the last N back.
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const SPL = require('../../core/split');
 const SCR = require('../../core/script');
 const D = require('../dialogs');
@@ -47,7 +47,7 @@ def('cueBack', '다음 대사 되돌리기 (이어 녹음 중)', () => {
 }, () => !!cont());
 
 const pickAudio = async () => {
-  const r = await ipcRenderer.invoke('open-dialog', { title: '긴 녹음 나누기', properties: ['openFile'],
+  const r = await host.invoke('open-dialog', { title: '긴 녹음 나누기', properties: ['openFile'],
     filters: [{ name: '오디오', extensions: ['wav', 'mp3', 'flac', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'webm'] }] });
   return !r.canceled && r.filePaths.length ? r.filePaths[0] : null;
 };

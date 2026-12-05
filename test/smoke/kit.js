@@ -3,7 +3,7 @@
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
-const { ipcRenderer } = require('electron');
+const host = require('../../src/ui/host');
 const D = require('../../src/ui/dialogs');
 const E = require('../../src/core/edit');
 const IO = require('../../src/core/fileio');
@@ -19,7 +19,7 @@ const painted = () => new Promise((r) => requestAnimationFrame(() => requestAnim
 const realModal = D.modal;
 const stubModal = async ({ fields = [] }) =>
   ({ ...Object.fromEntries(fields.map((f) => [f.key, f.value])), ...stub.modal });
-const invokeOrig = ipcRenderer.invoke.bind(ipcRenderer);
+const invokeOrig = host.invoke;
 const realAsk = D.ask, stubAsk = (o) => Promise.resolve(stub.ask !== undefined ? stub.ask : o.yes);
 const assert = (c, m) => { if (!c) throw new Error(m); };
 // waits up to 3 s for f() (a device list, a window) instead of a fixed time that a busy machine can miss
@@ -45,7 +45,7 @@ function install() {
     if (kind === 'error') errors.push('toast: ' + msg);
     toastOrig(msg, kind);
   };
-  ipcRenderer.invoke = (ch, ...a) => {
+  host.invoke = (ch, ...a) => {
     if (ch === 'save-dialog') return Promise.resolve({ canceled: false, filePath: stub.save });
     const folder = ch === 'open-dialog' && a[0].properties.includes('openDirectory');
     if (folder) return Promise.resolve({ canceled: false, filePaths: [stub.dir] });

@@ -1,6 +1,6 @@
 // Files: new project, 열기 (projects and audio), 저장, autosave + crash recovery (userData/autosave.vproj + .json, its
 // sound in userData/autosave/pool).
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const fs = require('fs');
 const path = require('path');
 const E = require('../../core/edit');
@@ -77,7 +77,7 @@ def('newProject', '새 프로젝트', async () => {
   clearAutosave();
 });
 def('open', '열기…', async () => {
-  const r = await ipcRenderer.invoke('open-dialog', {
+  const r = await host.invoke('open-dialog', {
     title: '열기', properties: ['openFile', 'multiSelections'],
     filters: [{ name: '오디오 · Sori 프로젝트', extensions: [...AUDIO_EXT, 'vproj'] },
       { name: '모든 파일', extensions: ['*'] }],
@@ -212,7 +212,7 @@ async function writeProject(p) {
 }
 def('save', '저장', () => (state.filePath ? writeProject(state.filePath) : cmds.saveAs.run()));
 def('saveAs', '다른 이름으로 저장…', async () => {
-  const r = await ipcRenderer.invoke('save-dialog', {
+  const r = await host.invoke('save-dialog', {
     title: '프로젝트 저장',
     defaultPath: state.filePath ? baseName(state.filePath) + '.vproj' : state.saveHint || '새 프로젝트.vproj',
     filters: [{ name: 'Sori 프로젝트', extensions: ['vproj'] }],
@@ -222,7 +222,7 @@ def('saveAs', '다른 이름으로 저장…', async () => {
 
 let userData = null;
 async function autosavePaths() {
-  if (!userData) userData = await ipcRenderer.invoke('user-data');
+  if (!userData) userData = await host.invoke('user-data');
   return { data: path.join(userData, 'autosave.vproj'), meta: path.join(userData, 'autosave.json'),
     dir: path.join(userData, 'autosave') };
 }
@@ -254,8 +254,8 @@ async function recoverAutosave() {
   let meta = {};
   // data without meta: still recoverable
   try { meta = JSON.parse(await fs.promises.readFile(f.meta, 'utf8')); } catch { /* no meta */ }
-  ipcRenderer.send('recovery', true); // main.js keeps the autosave on a close meanwhile
-  try { return await askRecover(f, meta); } finally { ipcRenderer.send('recovery', false); }
+  host.send('recovery', true); // main.js keeps the autosave on a close meanwhile
+  try { return await askRecover(f, meta); } finally { host.send('recovery', false); }
 }
 async function askRecover(f, meta) {
   const when = meta.time ? new Date(meta.time).toLocaleString('ko-KR') : '알 수 없음';

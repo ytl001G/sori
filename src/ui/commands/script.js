@@ -1,6 +1,6 @@
 // Script recording mode (spec §5-5): the current line and all its takes on screen, ★, the line list,
 // 대본 넣기, 보통 프로젝트로 바꾸기, 대사 고치기.
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const SCR = require('../../core/script');
 const D = require('../dialogs');
 const { named } = require('../tips');
@@ -90,7 +90,7 @@ function setStar(takeId) {
 }
 
 const pickScript = async (title) => {
-  const r = await ipcRenderer.invoke('open-dialog', { title, properties: ['openFile'],
+  const r = await host.invoke('open-dialog', { title, properties: ['openFile'],
     filters: [{ name: '대본 (텍스트 · CSV · 엑셀)', extensions: ['txt', 'csv', 'tsv', 'xlsx'] }] });
   return !r.canceled && r.filePaths.length ? r.filePaths[0] : null;
 };

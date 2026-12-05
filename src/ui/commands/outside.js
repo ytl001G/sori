@@ -1,5 +1,5 @@
 // Requests from outside the page: the window's X and a .vproj opened while Sori runs (main.js).
-const { ipcRenderer } = require('electron');
+const host = require('../host');
 const D = require('../dialogs');
 const { named } = require('../tips');
 const { state } = require('../../core/state');
@@ -20,7 +20,7 @@ async function userTurn() {
   if (D.isModalOpen()) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   return true;
 }
-ipcRenderer.on('ask-close', async () => {
-  if ((await userTurn()) && (await confirmDiscard('닫으면', askUser))) ipcRenderer.send('close-now');
+host.on('ask-close', async () => {
+  if ((await userTurn()) && (await confirmDiscard('닫으면', askUser))) host.send('close-now');
 });
-ipcRenderer.on('open-path', async (_e, p) => (await userTurn()) && openProject(p, askUser));
+host.on('open-path', async (p) => (await userTurn()) && openProject(p, askUser));
