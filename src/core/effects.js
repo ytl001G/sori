@@ -108,7 +108,6 @@ function runBiquads(x, stages) {
   biquadSteps(x, stages, (part, at) => y.set(part, at));
   return y;
 }
-const runBiquad = (x, stage) => runBiquads(x, [stage]);
 // coefficient list for the EQ; also used by the EQ graph to draw the response
 function eqStages(sr, {
   lowcut = 0, low = 0, lowFreq = 120, mid = 0, midFreq = 1000, midQ = 0.9, high = 0, highFreq = 8000, highcut = 0,
@@ -261,5 +260,6 @@ function noiseReduce(ch, sr, { profile, reduction = 12, sensitivity = 6 }) {
 
 module.exports = {
   gain, normalize, fadeIn, fadeOut, silence, reverse, tempo, pitch, eq, eqStages, biquadMag, compressor, echo, reverb,
-  echoTail, noiseProfile, noiseReduce, peak, biquad, runBiquad, runBiquads, biquadSteps, STEP,
+  echoTail, noiseProfile, noiseReduce, peak, biquad, runBiquads, biquadSteps, STEP,
+  SIZES: { nrN: N, nrHop: HOP, combs: COMBS.length, lines: COMBS.length + ALLPASS.length }, // wasm sizes()
 };

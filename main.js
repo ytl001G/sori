@@ -104,14 +104,10 @@ function askBeforeClose(e, probe) {
 ipcMain.on('close-now', () => { closing = true; win.close(); });
 
 // the other shell (the Tauri build) shares this data folder but not the single-instance lock: its live pipe answering
-// means it runs, and two apps would overwrite each other's autosave. A name left by a crashed run answers nothing.
-const otherShell = () => new Promise((resolve) => {
-  const name = SMOKE ? null : require('./src/cli/pipe').name();
-  if (!name) return resolve(false);
-  const sock = require('net').connect(name), done = (v) => { sock.destroy(); resolve(v); };
-  sock.on('connect', () => done(true)).on('error', () => done(false));
-  setTimeout(() => done(false), 1000);
-});
+// with the app's proof (src/cli/pipe.js) means it runs, and two apps would overwrite each other's autosave. A name
+// left by a crashed run answers nothing, or, served by another account's program, without the proof.
+const otherShell = () => (SMOKE ? Promise.resolve(false)
+  : require('./src/cli/pipe').request({ op: 'ping' }, 3000).then(() => true, () => false));
 app.whenReady().then(async () => {
   if (SECOND) return;
   if (CLI_JOB) return cliJob();

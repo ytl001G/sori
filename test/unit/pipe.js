@@ -58,7 +58,7 @@ t('cli: help for one command or a group, a guess at a mistyped one; "help" as a 
   assert(m.ok && m.marker.name === 'help' && m.marker.at === 62, JSON.stringify(m));
 });
 
-t('pipe: the app serves a random name and writes it down for the CLI; nothing written: no name', async () => {
+t('pipe: the app serves a random name and secret for the CLI; a reply without the proof is no app', async () => {
   const pipe = require('../../src/cli/pipe'), fs = require('fs'), was = process.env.SORI_PIPE;
   const file = path.join(cliDir, 'pipe-name', 'live-pipe');
   delete process.env.SORI_PIPE;
@@ -66,10 +66,26 @@ t('pipe: the app serves a random name and writes it down for the CLI; nothing wr
     assert.strictEqual(pipe.name(file), null, 'no app yet'); // (never a request to the default: the user's own app)
     const srv = pipe.serve(async (req) => ({ ok: true, op: req.op }), file);
     await new Promise((r) => srv.once('listening', r));
-    const id = fs.readFileSync(file, 'utf8');
-    assert(/^sori-live-[0-9a-f]{32}$/.test(id), 'not a random name: ' + id);
-    process.env.SORI_PIPE = id; // the CLI side, as it reads the name from the file
-    try { assert.deepStrictEqual(await pipe.request({ op: 'state' }, 3000), { ok: true, op: 'state' }); }
-    finally { srv.close(); }
+    const text = fs.readFileSync(file, 'utf8');
+    assert(/^sori-live-[0-9a-f]{32} [0-9a-f]{32}$/.test(text), 'not a random name and secret: ' + text);
+    const mine = pipe.name(file);
+    try {
+      const r = await pipe.request({ op: 'state' }, 3000, mine);
+      assert.strictEqual(r.proof.length, 40);
+      assert.deepStrictEqual({ ...r, proof: 0 }, { ok: true, op: 'state', proof: 0 }, 'the app got no nonce');
+      // ping never reaches the page: a busy page still says a Sori runs (the other shell's check)
+      const p = await pipe.request({ op: 'ping' }, 3000, mine);
+      assert(p.ok && p.op === undefined, JSON.stringify(p));
+    } finally { srv.close(); }
+    // another account's program on that name after the app is gone: it answers, but without the secret's proof
+    const net = require('net');
+    const fake = net.createServer((s) => s.once('data', () => s.end('{"ok":true,"app":{"filePath":""}}\n')));
+    await new Promise((r) => fake.listen(mine.where, r));
+    try {
+      const e = await pipe.request({ op: 'state' }, 3000, mine).then(() => null, (x) => x);
+      assert.strictEqual(e?.code, 'NO_APP', 'a reply without the proof is no app');
+    } finally { fake.close(); }
+    // (the same proof as the Rust client's, sori_core::live tests)
+    assert.strictEqual(pipe.proof('ab', 'cd'), '81fe8bfe87576c3ecb22426f8e57847382917acf');
   } finally { if (was === undefined) delete process.env.SORI_PIPE; else process.env.SORI_PIPE = was; }
 });

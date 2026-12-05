@@ -212,8 +212,10 @@ if (SMOKE) hashReady.then(() => require('../../test/smoke').run());
 else { // crash recovery first, then the .vproj Sori was started with (double-click)
   engine.whenReady().then(async () => {
     await hashReady;
-    await C.recoverAutosave();
-    await C.recoverRecording();
+    // a step that fails says so and the rest still runs: the .vproj asked for opens, and later ones too
+    const step = (f) => f().catch((e) => D.toast('되살리지 못했어요: ' + e.message, 'error'));
+    await step(C.recoverAutosave);
+    await step(C.recoverRecording);
     const f = await host.invoke('start-file');
     if (f) await C.openProject(f);
     C.backupNow(); // tidies the backups (30 days) now, not only after 10 min

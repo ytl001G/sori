@@ -1,5 +1,6 @@
 // Argument checks for the AI command line (src/cli) and live mode (src/ui/live/): command-line flags
 // against a typed spec, and effect/dialog values against their field specs. Both are trust boundaries.
+const { cut16 } = require('./edit');
 
 const bad = (message) => Object.assign(new Error(message), { code: 'BAD_ARG' });
 const idx = (k, v) => { if (!/^\d+$/.test(v) || +v < 1) throw bad(`--${k} needs a number from 1`); return +v; };
@@ -148,7 +149,7 @@ function fill(fields, presets, args, presetName, base) {
       const o = f.options.find((x) => String(x.value) === String(raw));
       if (!o) throw bad(`--${k} must be one of: ${f.options.map((x) => x.value).join(', ')}`);
       v[k] = o.value;
-    } else if (f.text) v[k] = String(raw).trim().slice(0, 100);
+    } else if (f.text) v[k] = cut16(String(raw).trim(), 100);
     else v[k] = Math.max(f.min, Math.min(f.max, num(k, String(raw))));
   }
   return v;

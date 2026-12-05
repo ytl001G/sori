@@ -3,7 +3,7 @@
 const FX = require('../core/effects');
 const V = require('../core/voice');
 const P = require('../core/fxparams');
-const { tpTaps, TP_HALF } = require('../core/loudness');
+const { tpTaps, TP_HALF, limWindow } = require('../core/loudness');
 
 // build/worklets.js next to the screen's bundle (SORI_BUILD); unbundled (the CLI's hidden window): the file here
 const WORKLETS = () => (globalThis.SORI_BUILD ? new URL('worklets.js', globalThis.SORI_BUILD).href
@@ -106,7 +106,7 @@ const UNITS = {
     };
   },
   deess(c) {
-    const n = new AudioWorkletNode(c, 'sori-deess');
+    const n = new AudioWorkletNode(c, 'sori-deess', { processorOptions: { deess: V.DEESS } });
     const set = (p) => { for (const k of ['amount', 'freq']) setP(n.parameters.get(k), p[k], c); };
     return { in: n, out: n, nodes: [n], set };
   },
@@ -115,7 +115,8 @@ const UNITS = {
     return { in: g, out: g, nodes: [g], set(p) { setP(g.gain, dbLin(p.db), c, live); } };
   },
   limiter(c) {
-    const n = new AudioWorkletNode(c, 'sori-limiter', { processorOptions: { taps: tpTaps() } });
+    const opts = { taps: tpTaps(), L: limWindow(c.sampleRate) };
+    const n = new AudioWorkletNode(c, 'sori-limiter', { processorOptions: opts });
     return {
       in: n, out: n, nodes: [n],
       set(p) { for (const k of ['ceiling', 'drive']) setP(n.parameters.get(k), p[k], c); },
@@ -165,7 +166,7 @@ function tail(fx) {
   return s;
 }
 // frames the master output lags its input (limiter lookahead and its true-peak read, see worklets.js)
-const latency = (m, sr) => (m.fx.limiter.on ? Math.max(2, Math.round(sr * 0.005)) - 1 + TP_HALF : 0);
+const latency = (m, sr) => (m.fx.limiter.on ? limWindow(sr) - 1 + TP_HALF : 0);
 
 function meterNode(c, onPeak) {
   const n = new AudioWorkletNode(c, 'sori-meter');

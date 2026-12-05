@@ -90,7 +90,8 @@ src-tauri/cli/          Rust binary `sori` (crate sori-cli, on sori-core): the f
                         CLIs on copies of the sori-core fixtures (and damaged versions) and compares stdout and files
 src/core/  (plain Node, no DOM / AudioContext)
   state.js              project, selection, view, ui panels, history (undo/redo), dirty flag
-  edit.js               pure edit ops on clips (split, ripple delete, insert, trim, merge, regions, fades, remapFrame)
+  edit.js               pure edit ops on clips (split, ripple delete, insert, trim, merge, regions, fades, remapFrame);
+                        cut16 = every name/text cut to N UTF-16 units, no half surrogate pair left (Rust js::slice16)
   effects.js            pure DSP effects: (channels, sampleRate, params) -> channels; EQ stage math for the graph
   fxparams.js           effect fields, ranges, labels, presets, clamp/validate for track + master chains
   loudness.js           BS.1770 integrated loudness (LUFS) and an offline lookahead limiter (음량 맞추기)
@@ -149,7 +150,12 @@ src/core/  (plain Node, no DOM / AudioContext)
                         echo, fades and gain
   recspool.js           a recording in flight on disk (<userData>/recording: meta.json + a part of interleaved
                         float32 every 10 s), read back after a crash (commands/recsafe.js asks at start, after the
-                        autosave question); cleared once the take is in the project
+                        autosave question); cleared once the take is in the project. A take that could not be used
+                        (이어 녹음's split window failed) is renamed to recording-kept-<ms>, which the next start
+                        offers too; read() throws on an error other than a missing or cut-short meta.json, so the
+                        caller never deletes a take it could not read. start() renames a folder that still has a
+                        meta.json (a failed aside) to -kept- before it clears the folder. A failure after 적용 has
+                        put the takes in clears the folder instead (the sound is in the project)
   safewrite.js          every file write: own temp name + fsync + rename (retries a busy Windows rename)
                         The first write into a folder in a run removes temps <file>.<pid>.<n>.tmp of processes no
                         longer running (a write killed midway leaves one, up to the file's size; 40 kills: 24 -> 0);
@@ -196,7 +202,8 @@ src/cli/   (the AI command line, docs/cli.md; plain Node except headless.*)
 src/audio/
   engine.js             AudioContext, decode, live graph, loop passes (next one queued 0.5 s ahead), mixdown,
                         recording, devices
-  buffers.js            Source -> AudioBuffer cache, decoding; samples shared with the buffers (one copy)
+  buffers.js            Source -> AudioBuffer cache, decoding; samples shared with the buffers (one copy). A NaN or
+                        infinite sample (float WAV) becomes 0 at decode: a filter after it would spread it
   metro.js              metronome + count-in clicks on the beat grid of each pass (straight to the speakers)
   meters.js             level meters: latest peak per track / master / input, held peak (>= 1 = clipped light)
   mic.js                설정 window audio tools: device list, mic input test, 자동 측정 (latency)
@@ -519,6 +526,10 @@ open (`previewTicket`, `stopPreview`).
 - De-esser: Linkwitz-Riley split (2 × Butterworth each side) at `freq`; the high band × g while its envelope is
   within 12 dB of the whole (full amount at 3 dB), only above -50 dBFS. An LR split keeps both bands in phase:
   `x - highpass(x)` would cancel instead of turning down. `sori-deess` = the same per sample (tested equal).
+  Worklets are copied raw (no require): their constants come in `processorOptions` from chain.js (de-esser
+  `voice.DEESS`, limiter taps + window `loudness.limWindow`), never as copies in worklets.js. The sizes the Rust
+  loops are built with (true peak H, noise N/HOP, spectrogram N/HOP, reverb lines) come out of the wasm `sizes(i)`
+  export, and a unit test compares them with the JS ones.
 - Hum: RBJ notches (Q 30) on freq × 1..count below 0.45·sr; `humFreq` = Goertzel power at 50/60 Hz + 2 multiples
   over 1 s blocks of the first 30 s. Panel: turning hum on without a freq listens once (`heardHum`); the freq field
   has `keep: true` so presets never set it (fxparams fills presets from defaults except keep fields).
@@ -625,7 +636,7 @@ redo stack. A timeline or marker drag ends when the state changes under it (drag
 `sr`; paste converts to the project rate (OfflineAudioContext). Paste and 복제 in a script project make takes
 (newTake, ★ when the line has none).
 
-## Autosave + recovery (commands/files.js, main.js)
+## Autosave + recovery (commands/autosave.js, commands/files.js, main.js)
 Every `autosaveMin` minutes, if the project is dirty and not recording: `userData/autosave.vproj` (the
 project without its sound, `fileio.saveThin`) + `autosave.json` (`{ filePath, time }`), both written atomically
 (temp file + rename). The sound goes to `userData/autosave/pool/<sha1>.snd` (`backup.writeAutosave`, the same pool
@@ -647,6 +658,13 @@ write; clean only if no edit came meanwhile and not recording; Ctrl+S while reco
 recorded (`history.hide`) and stays dirty. Autosave/backup failures: `writeFailed`/`writeOk` (files.js) toast once per
 streak with the cause (ENOSPC, EBUSY/EPERM/EACCES, other). app.js frame() re-arms in finally. Smoke deletes its
 temp userData on exit.
+Audit 2026-12-05: autosave.json takes the path the project has when the write ends (saved under another name
+meanwhile: the new one). Each startup recovery step (autosave, recording) is caught on its own: one that throws
+toasts and the app starts. Save over a changed file: files.js keeps `{ size, mtimeMs }` of the file as this window
+opened or saved it; a save that finds it different (another program, the command line) asks first (D.ask: [덮어쓰기]
+/ [취소], 취소 the safe default and the primary; `--yes` from live = 덮어쓰기), as the outside change would be lost.
+A save that leaves the autosave in place (recording, an edit during the write) rewrites autosave.json's path
+(`retarget`), so a recovery saves to the file just saved.
 
 ## 자동 백업 (core/backup.js, commands/backup.js)
 Separate from the crash autosave and never removed on close. `setDirty(true)` sets `state.backupDue`; a new or opened
@@ -819,7 +837,14 @@ follow the same rules as `ui/commands/`: new tracks right below `--track N` (end
 **Live commands** (`pipe.js`, `main.js`, `src/ui/live/`). The app serves a named pipe with a new random name
 `sori-live-<32 hex>` each run and writes that name to `<app data>/Sori/live-pipe` once it listens; the CLI reads it
 there (none: `NO_APP`). Other accounts cannot read that folder, so they can neither find the pipe nor take its name
-first (a name made from the user name could be taken by another account, which the CLI would then talk to).
+first (a name made from the user name could be taken by another account, which the CLI would then talk to). Pipe names are listed to every
+account, though, and the name file stays after a crash: the file holds `<id> <secret>` (32 hex each, new each run),
+every request carries a random `nonce`, and the server adds `proof` = sha1(secret + nonce) to its reply (the nonce is
+taken off before the page sees the request). A client with a secret takes a reply without the right proof as
+`NO_APP`: another account's program on a stale name cannot answer for the app or keep it from starting. The Rust
+clients (the Rust CLI's file-command check, the Tauri app's other-shell check) share `sori_core::live`. The
+other-shell checks (main.js `otherShell`, live.rs `other_app`) send op `ping`, which both servers answer at the pipe
+without the page, so a busy page (a command waiting on its dialog) still counts as running.
 `SORI_PIPE` overrides and writes nothing (smoke uses `sori-smoke-<pid>`). The CLI writes one JSON request line
 (≤ 64 KB, op `state` | `commands` | `select` | `run` | `script` | `verb` | `settings`, anything else -> `BAD_REQUEST`) and reads one reply line. No
 network port; the pipe has the default DACL (owner, administrators, SYSTEM). `main.js` forwards each request to the

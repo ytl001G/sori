@@ -27,6 +27,9 @@ const owner = new WeakMap();
 async function decode(ctx, arrayBuffer) {
   const b = await ctx.decodeAudioData(arrayBuffer);
   const ch = Array.from({ length: b.numberOfChannels }, (_, k) => b.getChannelData(k));
+  // a NaN or an infinity in a file (float WAV) would run on through every filter after it (a lowcut turns the
+  // rest of the take into NaN): such a sample is silence
+  for (const c of ch) for (let i = 0; i < c.length; i++) if (!Number.isFinite(c[i])) c[i] = 0;
   if (ch.length > 2) return toStereo(ch); // more channels: core/downmix.js
   owner.set(ch[0], b);
   return ch;

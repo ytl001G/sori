@@ -4,8 +4,8 @@
 //! in steps. Line lengths and gains are worked out in JS.
 use std::slice::{from_raw_parts as slice, from_raw_parts_mut as slice_mut};
 
-const COMBS: usize = 8;
-const LINES: usize = 12;
+pub(crate) const COMBS: usize = 8;
+pub(crate) const LINES: usize = 12;
 
 struct Line {
     buf: Vec<f32>,

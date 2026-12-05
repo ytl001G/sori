@@ -61,8 +61,19 @@ def('splitFile', '긴 녹음 나누기…', async () => {
 
 // the recording (lead frames already cut from ch, not yet from the marks) -> the window -> takes. lost: the sound
 // exists only here (이어 녹음), so closing the window without 적용 asks first
+// A failure keeps that sound on disk (set aside: the next start offers it) and says so
+// (a failure after the takes went in: the sound is in the project, so the folder goes as after 적용)
+let applied = false;
 async function review(ch, c, lead, lost = true) {
-  try { await reviewIn(ch, c, lead, lost); } finally { if (lost) { setHolding(false); SAFE().clear(); } }
+  applied = false;
+  try {
+    await reviewIn(ch, c, lead, lost);
+  } catch (e) {
+    const keep = lost && !applied;
+    if (lost) { setHolding(false); if (keep) SAFE().aside(); else SAFE().clear(); }
+    return D.toast(`나누지 못했어요${keep ? ' — 녹음은 다음에 켤 때 되살릴 수 있어요' : ''}: ${e.message}`, 'error');
+  }
+  if (lost) { setHolding(false); SAFE().clear(); }
 }
 async function reviewIn(ch, c, lead, lost) {
   const rate = sr(), len = ch[0].length;
@@ -80,6 +91,7 @@ function apply(ch, lines, st) {
   const { lines: plan } = SPL.plan(st, lines.length);
   if (!plan.length) return D.toast('넣을 조각이 없어요 — 바뀐 것 없어요');
   history.commit(null, '이어 녹음 나누기');
+  applied = true;
   let n = 0;
   for (const { line, ranges } of plan) {
     const id = lines[line].id, here = id === SC().lineId, l = SC().lines.find((x) => x.id === id);

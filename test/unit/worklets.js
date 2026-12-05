@@ -13,7 +13,7 @@ function loadAll(sampleRate = sr) {
 }
 function proc(name, params, input, sampleRate = sr, outCh = input.length) {
   const C = loadAll(sampleRate)[name], desc = C.parameterDescriptors || [];
-  const p = new C({ processorOptions: { taps: LD.tpTaps() } }); // only the limiter reads it
+  const p = new C({ processorOptions: { taps: LD.tpTaps(), L: LD.limWindow(sampleRate) } }); // what chain.js hands over
   const pv = Object.fromEntries(desc.map((d) => [d.name, [params[d.name] ?? d.defaultValue]]));
   const out = Array.from({ length: outCh }, () => new Float32Array(input[0].length));
   for (let i = 0; i < input[0].length; i += 128) {

@@ -41,12 +41,13 @@ class Comp extends AudioWorkletProcessor {
 // sample being output, so the output never exceeds the ceiling. The need is read on the true peak: the
 // sample and the 3 points to the next one (processorOptions.taps = loudness.tpTaps(), 2H taps each), known H
 // frames later, so the input waits L-1+H frames in all (chain.js latency).
-const LOOK_SEC = 0.005, REL_SEC = 0.05;
+const REL_SEC = 0.05;
 class Limiter extends AudioWorkletProcessor {
   static get parameterDescriptors() { return [kparam('ceiling', -1, -24, 0), kparam('drive', 0, 0, 24)]; }
   constructor(options) {
     super();
-    const L = this.L = Math.max(2, Math.round(sampleRate * LOOK_SEC));
+    // the window and taps of loudness.js (limWindow, tpTaps): the offline limiter's
+    const L = this.L = options.processorOptions.L;
     this.taps = options.processorOptions.taps;
     const H = this.H = this.taps[0].length / 2;
     this.D = L - 1 + H;
@@ -168,12 +169,11 @@ class Recorder extends AudioWorkletProcessor {
 
 // De-esser, the rule of voice.js deess: a Linkwitz-Riley split at `freq` (two Butterworth stages each side, the
 // coefficients of effects.js biquad); the high band goes down while it is nearly as loud as the whole sound, up to
-// `amount` dB. Constants = voice.js DEESS.
-const DEESS = { start: -12, full: -3, floor: -50, attack: 1, release: 60 };
-function deessGain(eh, ef, amount) {
-  if (ef < Math.pow(10, DEESS.floor / 20)) return 1;
+// `amount` dB. D: voice.js DEESS (processorOptions)
+function deessGain(eh, ef, amount, D) {
+  if (ef < Math.pow(10, D.floor / 20)) return 1;
   const d = 20 * Math.log10((eh + 1e-9) / (ef + 1e-9));
-  const t = Math.max(0, Math.min(1, (d - DEESS.start) / (DEESS.full - DEESS.start)));
+  const t = Math.max(0, Math.min(1, (d - D.start) / (D.full - D.start)));
   return Math.pow(10, -amount * t / 20);
 }
 function butter(type, f) {
@@ -182,7 +182,7 @@ function butter(type, f) {
   const a0 = 1 + al, k = type === 'hp' ? 1 + cs : 1 - cs, b1 = type === 'hp' ? -(1 + cs) : 1 - cs;
   return [k / 2 / a0, b1 / a0, k / 2 / a0, -2 * cs / a0, (1 - al) / a0];
 }
-// one biquad step, state z = [x1, x2, y1, y2]; returns the output rounded like effects.js runBiquad stores it
+// one biquad step, state z = [x1, x2, y1, y2]; returns the output rounded like effects.js runBiquads stores it
 function step(c, z, v) {
   const o = c[0] * v + c[1] * z[0] + c[2] * z[1] - c[3] * z[2] - c[4] * z[3];
   z[1] = z[0]; z[0] = v; z[3] = z[2]; z[2] = o;
@@ -190,8 +190,9 @@ function step(c, z, v) {
 }
 class Deess extends AudioWorkletProcessor {
   static get parameterDescriptors() { return [kparam('amount', 6, 0, 20), kparam('freq', 5000, 3000, 10000)]; }
-  constructor() {
+  constructor(options) {
     super();
+    this.D = options.processorOptions.deess;
     this.eh = 0; this.ef = 0; this.f = -1;
     this.z = [0, 1].map(() => [0, 1, 2, 3].map(() => [0, 0, 0, 0])); // per channel: hp, hp, lp, lp
     this.alive = true; this.port.onmessage = () => { this.alive = false; };
@@ -206,8 +207,8 @@ class Deess extends AudioWorkletProcessor {
     if (!inp.length) return this.alive;
     if (p.freq[0] !== this.f) { this.f = p.freq[0]; this.hp = butter('hp', this.f); this.lp = butter('lp', this.f); }
     const amount = p.amount[0], nch = Math.min(2, inp.length);
-    const ca = Math.exp(-1 / (sampleRate * DEESS.attack / 1000));
-    const cr = Math.exp(-1 / (sampleRate * DEESS.release / 1000));
+    const ca = Math.exp(-1 / (sampleRate * this.D.attack / 1000));
+    const cr = Math.exp(-1 / (sampleRate * this.D.release / 1000));
     for (let i = 0; i < inp[0].length; i++) {
       const bands = [];
       let h = 0, x = 0;
@@ -217,7 +218,7 @@ class Deess extends AudioWorkletProcessor {
       }
       this.eh = h > this.eh ? ca * this.eh + (1 - ca) * h : cr * this.eh + (1 - cr) * h;
       this.ef = x > this.ef ? ca * this.ef + (1 - ca) * x : cr * this.ef + (1 - cr) * x;
-      const g = deessGain(this.eh, this.ef, amount);
+      const g = deessGain(this.eh, this.ef, amount, this.D);
       for (let k = 0; k < out.length; k++) { const [lo, hi] = bands[Math.min(k, nch - 1)]; out[k][i] = lo + g * hi; }
     }
     return this.alive;

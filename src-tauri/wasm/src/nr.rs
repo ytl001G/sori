@@ -7,8 +7,8 @@ use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use std::slice::{from_raw_parts as slice, from_raw_parts_mut as slice_mut};
 use std::sync::Arc;
 
-const N: usize = 2048;
-const HOP: usize = 512;
+pub(crate) const N: usize = 2048;
+pub(crate) const HOP: usize = 512;
 const K: usize = N / 2 + 1;
 
 /// a planned transform of the frame length: forward (real in) and inverse (real out), with their scratch

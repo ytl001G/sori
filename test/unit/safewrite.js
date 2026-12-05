@@ -76,6 +76,20 @@ t('recspool: a recording cut off by a crash reads back whole frames; a kept take
   fs.truncateSync(last, fs.statSync(last).size - 3);
   const cut = await SP.read(d);
   assert.deepStrictEqual(cut.ch, all.map((c) => c.subarray(0, 14)));
+  // a split that failed: the take is put aside whole, for the next start to offer
+  await SP.aside(d);
+  const kept = fs.readdirSync(dir).find((f) => /^recording-kept-\d+$/.test(f));
+  assert(kept && !fs.existsSync(d), 'put aside');
+  assert.deepStrictEqual((await SP.read(path.join(dir, kept))).ch, all.map((c) => c.subarray(0, 14)));
+  // a take still in the folder when the next recording starts (its setting aside failed) is kept, not replaced
+  fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'meta.json'), '{}');
+  SP.start(d, { chunks: [], channels: 1 }, { sr: 48000, time: 6 });
+  SP.stop();
+  await SP.clear();
+  assert.strictEqual(fs.readdirSync(dir).filter((f) => /^recording-kept-\d+$/.test(f)).length, 2, 'kept beside');
+  // a meta.json that cannot be read (here a folder) throws, never "nothing there": the caller would delete the take
+  fs.mkdirSync(path.join(dir, 'bad', 'meta.json'), { recursive: true });
+  assert(await SP.read(path.join(dir, 'bad')).then(() => false, () => true), 'an unreadable take is an error');
   await SP.clear();
   assert(!fs.existsSync(d), 'cleared');
   assert.strictEqual(await SP.read(d), null);

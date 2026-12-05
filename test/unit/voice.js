@@ -81,7 +81,8 @@ t('de-esser: the high band goes down when it dominates, low sound stays; live wo
   vm.runInNewContext(require('fs').readFileSync(require('path').join(__dirname, '../../src/audio/worklets.js'), 'utf8'),
     { AudioWorkletProcessor, registerProcessor: (n, c) => { reg[n] = c; }, sampleRate: sr, currentFrame: 0, Math,
       Float32Array, Float64Array });
-  const w = new reg['sori-deess']({}), out = new Float32Array(mix[0].length), pv = { amount: [10], freq: [4000] };
+  const w = new reg['sori-deess']({ processorOptions: { deess: V.DEESS } });
+  const out = new Float32Array(mix[0].length), pv = { amount: [10], freq: [4000] };
   for (let i = 0; i < out.length; i += 128) {
     w.process([[mix[0].subarray(i, i + 128)]], [[out.subarray(i, i + 128)]], pv);
   }

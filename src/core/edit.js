@@ -223,8 +223,12 @@ function markerSegments(markers, end, sr) {
 
 const projectEnd = (tracks) => Math.max(0, ...tracks.flatMap((t) => t.clips.map(clipEnd)));
 
+// s cut to n UTF-16 units, without half of a pair at the end (an emoji cut in half is no text; sori-core's slice16
+// reads the file the same way): every length limit on names and script text
+const cut16 = (s, n) => String(s).slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
+
 module.exports = {
-  uid, makeSource, makeClip, srcLen, clipEnd, sortClips, splitClip, splitAt, rippleDelete, insertGap,
+  cut16, uid, makeSource, makeClip, srcLen, clipEnd, sortClips, splitClip, splitAt, rippleDelete, insertGap,
   clearRange, keepRange, renderRegion, replaceRegion, merge, trimClip, projectEnd,
   fades, envAt, envBreaks, clampFades, remapFrame, markerSegments, fadeGain, fadeShapes, FADE_SHAPES, played, EDGE,
 };

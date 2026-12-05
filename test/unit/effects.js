@@ -100,6 +100,11 @@ t('noise profile: a 0.1 s piece reads like a 1 s one', () => {
   assert(Math.abs(db) < 0.5, db + ' dB');
   assert(sum(FX.noiseProfile([long.slice(0, 1000)])) > 0); // shorter than a frame: still a profile
 });
+t('wasm: the sizes the Rust loops were built with are the ones the JS side cuts and feeds by', () => {
+  const m = require('../../src/core/wasm').get(), S = FX.SIZES, SP = require('../../src/core/spectro');
+  const js = [require('../../src/core/loudness').TP_HALF, S.nrN, S.nrHop, SP.N, SP.HOP, S.combs, S.lines];
+  assert.deepStrictEqual(js.map((_, i) => m.sizes(i)), js);
+});
 // the hashes are the plain-JS loops' that the Rust ones replaced: a port must not change a sample. Except the noise
 // reduction: its transforms are realfft's now, on this sound at most 3e-8 from the old fft.js port's (-150 dB; on 120 s
 // of louder noise one sample, 5e-10). The sound has no Math functions in it: words (a triangle tone under a ramp

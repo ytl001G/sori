@@ -182,7 +182,13 @@ async function openInApp(file) {
     const message = `Sori is running but did not answer (${e.message}); it may be showing a dialog. Try again`;
     return { ok: false, error: 'APP_NOT_RESPONDING', message };
   }
-  const fp = res && res.app && res.app.filePath;
+  // an answer that is not ok (the page timed out, ...) says nothing about the open file: as no answer
+  if (!res || !res.ok) {
+    if (res && res.error === 'NO_WINDOW') return null;
+    const message = `Sori is running but could not answer (${(res && res.error) || 'no reply'}). Try again`;
+    return { ok: false, error: 'APP_NOT_RESPONDING', message };
+  }
+  const fp = res.app && res.app.filePath;
   const norm = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
   if (!fp || norm(fp) !== norm(file)) return null;
   return { open: true, dirty: !!res.app.dirty };

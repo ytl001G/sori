@@ -6,9 +6,9 @@ use crate::js_max as max;
 use std::collections::VecDeque;
 use std::slice::{from_raw_parts as slice, from_raw_parts_mut as slice_mut};
 
-const H: usize = 32; // loudness.js TP_HALF
+pub(crate) const H: usize = 32; // loudness.js TP_HALF
 
-/// out = min of the last `l` values (monotonic queue, as loudness.js slideMin)
+/// out = min of the last `l` values (a monotonic queue: the limiter's hold)
 struct SlideMin {
     q: VecDeque<(i64, f32)>,
     l: i64,

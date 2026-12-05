@@ -1,6 +1,6 @@
 // The .vproj container (the WAV/MP3 encoders live in encoders.js). Pure (Uint8Array in/out) so npm test covers it.
 const SH = require('./sha1');
-const { makeSource, makeClip, srcLen, clampFades, uid } = require('./edit');
+const { makeSource, makeClip, srcLen, clampFades, uid, cut16 } = require('./edit');
 const P = require('./fxparams');
 const SC = require('./script');
 const AP = require('./audiopack');
@@ -241,7 +241,7 @@ function damagedLabels(tracks, script, damaged) {
 }
 // v3: the lines with their takes, numbered like a fresh script, and each character's color and effects
 function readScript(ms, readTrack) {
-  const str = (x, n) => String(x ?? '').slice(0, n);
+  const str = (x, n) => cut16(x ?? '', n);
   const row = (l) => {
     const takes = (Array.isArray(l.takes) ? l.takes : []).map((t) => ({ ...readTrack(t), id: uid('t') }));
     return {
@@ -272,7 +272,7 @@ function readChars(saved, lines) {
 }
 const readMarkers = (ms) => (Array.isArray(ms) ? ms : [])
   .filter((m) => m && int(m.frame) && m.frame >= 0)
-  .map((m) => ({ id: uid('m'), frame: m.frame, name: String(m.name ?? '').slice(0, 100) }))
+  .map((m) => ({ id: uid('m'), frame: m.frame, name: cut16(m.name ?? '', 100) }))
   .sort((a, b) => a.frame - b.frame);
 
 // opts.pool(hash) -> a blob's bytes, for a backup (자동 백업). loadSteps yields [done, total] while the sound

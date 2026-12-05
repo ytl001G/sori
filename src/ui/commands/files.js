@@ -1,5 +1,4 @@
-// Files: new project, 열기 (projects and audio), 저장, autosave + crash recovery (userData/autosave.vproj + .json, its
-// sound in userData/autosave/pool).
+// Files: new project, 열기 (projects and audio), 저장, crash recovery from the autosave (commands/autosave.js).
 const host = require('../host');
 const { disk, exists } = require('../../core/disk');
 const path = require('path');
@@ -14,25 +13,9 @@ const { named } = require('../tips');
 const { cmds, def, T, setClips, clearSel, curLine, setLine } = require('./core');
 const { afterEdit } = require('./play');
 const { dropRecording, stopFirst } = require('./record');
+const { autosavePaths, autosave, clearAutosave, retarget, writeFailed, writeOk } = require('./autosave');
 const { newTake, showLine } = require('./script');
 const { state, history, makeTrack, newProjectData, setDirty, trackById } = require('../../core/state');
-
-// autosave/backup failures: one Korean toast per failure streak
-const failing = new Set();
-function writeCause(e) {
-  if (e && e.code === 'ENOSPC') return '디스크 공간이 부족해요. 필요 없는 파일을 지워 공간을 비워 주세요';
-  if (e && ['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) {
-    return '다른 프로그램이 파일을 쓰는 중이거나 권한이 없어요. 잠시 뒤 다시 되는지 보고, 안 되면 '
-      + named('save', '저장') + '해 두세요';
-  }
-  return `알 수 없는 문제예요. ${named('save', '저장')}해 두세요`;
-}
-function writeFailed(what, e) {
-  if (failing.has(what)) return;
-  failing.add(what);
-  D.toast(`${what}: ${writeCause(e)}`, 'error');
-}
-const writeOk = (what) => failing.delete(what);
 
 const AUDIO_EXT = ['wav', 'mp3', 'flac', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'webm'];
 const baseName = (p) => path.basename(p).replace(/\.[^.]+$/, '');
@@ -134,7 +117,9 @@ async function loadProjectFile(p, stoppable = true, { poolRoot } = {}) {
 async function openProject(p, ask) {
   if (!(await confirmDiscard(undefined, ask))) return;
   try {
+    const seen = await stampOf(p); // before the read: a change during it counts as a change
     if (!(await loadProjectFile(p))) return D.toast('멈췄어요 — 바뀐 것 없어요');
+    stamp = seen;
     state.filePath = p;
     setDirty(false);
     clearAutosave();
@@ -196,17 +181,36 @@ async function importAudio(paths, target) {
 // out and the project stays dirty; so does a change made while the file was written
 const savable = () => (state.recording
   ? { ...state.project, tracks: state.project.tracks.filter((t) => t.id !== history.hide) } : state.project);
+// the size and time of the file as this window last opened or saved it: a save over it after another program (the
+// command line, a sync tool) changed it asks first, as that change would be gone
+let stamp = null;
+const stampOf = async (p) => {
+  const s = await disk().stat(p).catch(() => null);
+  return s && { p, size: s.size, t: s.mtimeMs };
+};
+async function changedOutside(p) {
+  if (!stamp || stamp.p !== p) return false;
+  const now = await stampOf(p);
+  return !!now && (now.size !== stamp.size || now.t !== stamp.t);
+}
 async function writeProject(p) {
   try {
     const n = state.edits, proj = state.project;
+    if (await changedOutside(p)) {
+      const v = await D.ask({ title: '파일이 바깥에서 바뀌었어요.', yes: 'save', // --yes overwrites, as 다른 이름 저장
+        note: `${path.basename(p)}을(를) 연 뒤 다른 프로그램(명령줄 등)이 이 파일을 고쳤어요. 저장하면 그 변경은 사라져요.`,
+        buttons: [{ label: '덮어쓰기', value: 'save' }, { label: '취소', value: 'cancel', primary: true }] });
+      if (v !== 'save') { D.toast('저장하지 않았어요'); return false; }
+    }
     await disk().writeAtomic(p, IO.saveProject(savable()));
     // another project opened while the file was written: the path and the saved mark are not its own
     if (state.project !== proj) { S.addRecent(p); return true; }
+    stamp = await stampOf(p);
     state.filePath = p;
     if (state.edits === n && !state.recording) {
       setDirty(false);
       clearAutosave();
-    }
+    } else retarget(p); // the autosave stays (recording, an edit meanwhile): a recovery must save to this file
     S.addRecent(p);
     D.toast(state.recording ? '저장했어요 (지금 녹음 중인 테이크는 빼고)' : '저장했어요');
     return true;
@@ -225,35 +229,6 @@ def('saveAs', '다른 이름으로 저장…', async () => {
   if (!r.canceled && r.filePath) return writeProject(r.filePath);
 });
 
-let userData = null;
-async function autosavePaths() {
-  if (!userData) userData = await host.invoke('user-data');
-  return { data: path.join(userData, 'autosave.vproj'), meta: path.join(userData, 'autosave.json'),
-    dir: path.join(userData, 'autosave') };
-}
-// the project without its sound; each sound goes to the autosave folder once (core/backup.js writeAutosave). The
-// folder stays while the app runs (the next autosave writes only new takes); a normal close empties it (main.js).
-// One at a time; a save that cleaned the project during the write removes the files again
-let autosaving = null;
-async function autosave() {
-  if (autosaving || !state.dirty || state.recording) return false;
-  autosaving = (async () => {
-    const f = await autosavePaths(), proj = state.project, filePath = state.filePath;
-    try {
-      await BK.writeAutosave(f.data, f.dir, IO.saveThin(proj));
-      await disk().writeAtomic(f.meta, JSON.stringify({ filePath, time: Date.now() }));
-      writeOk('자동 저장하지 못했어요');
-    } catch (e) { writeFailed('자동 저장하지 못했어요', e); return false; } // the next interval tries again
-    // saved meanwhile, or another project opened (its path must never go with this one's sound): no autosave
-    if (!state.dirty || state.project !== proj) await clearAutosave();
-    return true;
-  })();
-  try { return await autosaving; } finally { autosaving = null; }
-}
-async function clearAutosave() {
-  const f = await autosavePaths();
-  for (const p of [f.data, f.meta]) await disk().rm(p).catch(() => {});
-}
 async function recoverAutosave() {
   const f = await autosavePaths();
   if (!(await exists(f.data))) return false;

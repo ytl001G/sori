@@ -28,12 +28,15 @@ function alloc(n) {
 // f(pointer, ...) with each typed array copied into the module's memory; freed after. Views on memory.buffer are
 // made at each use: the buffer is a new one after the memory grows.
 function withMem(arrays, f) {
-  const m = get(), ps = arrays.map((a) => {
-    const p = alloc(a.byteLength);
-    new Uint8Array(m.memory.buffer, p, a.byteLength).set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
-    return p;
-  });
-  try { return f(...ps); } finally { ps.forEach((p, i) => m.free(p, arrays[i].byteLength)); }
+  const m = get(), ps = []; // a block that could not be had frees the ones before it too
+  try {
+    for (const a of arrays) {
+      const p = alloc(a.byteLength);
+      ps.push(p);
+      new Uint8Array(m.memory.buffer, p, a.byteLength).set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+    }
+    return f(...ps);
+  } finally { ps.forEach((p, i) => m.free(p, arrays[i].byteLength)); }
 }
 
 module.exports = { get, load, alloc, withMem };

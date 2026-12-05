@@ -101,7 +101,10 @@ async function poolFor(root, bytes) {
   const meta = IO.readHead(bytes).meta, blobs = new Map();
   for (const s of (meta.pool && meta.sources) || []) {
     if (/^[0-9a-f]{40}$/.test(s.hash) && !blobs.has(s.hash)) {
-      blobs.set(s.hash, await disk().readFile(path.join(root, POOL, s.hash + '.snd')).catch(() => null));
+      // missing: that sound opens as silence; any other failure (a file held by another program) stops the load,
+      // so a sound that is there is never replaced by silence and then pruned
+      const miss = (e) => { if (e.code === 'ENOENT') return null; throw e; };
+      blobs.set(s.hash, await disk().readFile(path.join(root, POOL, s.hash + '.snd')).catch(miss));
     }
   }
   return (hash) => {

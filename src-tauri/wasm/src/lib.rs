@@ -39,6 +39,22 @@ fn layout(n: usize) -> Option<Layout> {
     Layout::from_size_align(n.max(1), 8).ok()
 }
 
+/// the sizes the JS side shares with these loops, so a test sees them drift apart (test/unit/effects.js):
+/// 0 tp H, 1-2 nr N HOP, 3-4 sp N HOP, 5-6 rv COMBS LINES; anything else 0
+#[no_mangle]
+pub extern "C" fn sizes(i: u32) -> usize {
+    match i {
+        0 => tp::H,
+        1 => nr::N,
+        2 => nr::HOP,
+        3 => sp::N,
+        4 => sp::HOP,
+        5 => rv::COMBS,
+        6 => rv::LINES,
+        _ => 0,
+    }
+}
+
 /// a block of n bytes for JS to fill; 0 when there is no memory for it (wasm.js throws then)
 #[no_mangle]
 pub extern "C" fn alloc(n: usize) -> *mut u8 {

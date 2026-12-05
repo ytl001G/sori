@@ -5,6 +5,7 @@
 
 pub mod audiopack;
 pub mod js;
+pub mod live;
 pub mod safewrite;
 pub mod vproj;
 pub mod wav;

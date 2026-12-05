@@ -35,6 +35,11 @@ function start(folder, rec, meta, every = EVERY_MS) {
     then(() => disk().writeFile(path.join(folder, name), new Uint8Array(data.buffer)));
   };
   then(async () => {
+    // a take a stop could not use whose setting aside failed (a busy rename): kept, never replaced. shortcut: a second
+    // failed rename here loses it, too rare to give the recording another folder for
+    if (await disk().stat(path.join(folder, 'meta.json')).catch(() => null)) {
+      await disk().rename(folder, `${folder}-kept-${Date.now()}`).catch(() => {});
+    }
     await disk().rm(folder, true);
     await disk().mkdir(folder);
     await disk().writeFile(path.join(folder, 'meta.json'), JSON.stringify({ ...meta, channels: rec.channels }));
@@ -46,19 +51,26 @@ function start(folder, rec, meta, every = EVERY_MS) {
 // memory after its stop: 이어 녹음 until its pieces are applied)
 const stop = (last = false) => stopNow(last);
 const clear = (folder = dir) => (folder ? then(() => disk().rm(folder, true)) : chain);
+// the folder kept under another name (<folder>-kept-<time>), so the next recording does not replace it: a stop whose
+// sound could not be used (the next start offers it, as after a crash)
+const aside = (folder = dir) => (folder ? then(() => disk().rename(folder, `${folder}-kept-${Date.now()}`)) : chain);
 
-// { meta, ch } of the folder a run left behind, or null (none, or nothing usable in it)
+// { meta, ch } of the folder a run left behind, or null (none, or nothing usable in it). A read that fails for
+// another reason than a missing file throws: the caller removes a folder only after a null or a use
 async function read(folder) {
   await chain;
-  let meta, parts;
+  let meta;
   try {
     meta = JSON.parse(await disk().readText(path.join(folder, 'meta.json')));
-    const names = (await disk().readdir(folder)).filter((x) => x.endsWith('.f32')).sort();
-    parts = await Promise.all(names.map(async (x) => {
-      const p = path.join(folder, x), s = await disk().stat(p);
-      return { p, frames: Math.floor(s.size / 4 / meta.channels) }; // a part cut short by the crash: whole frames
-    }));
-  } catch { return null; }
+  } catch (e) {
+    if (e instanceof SyntaxError || e.code === 'ENOENT' || e.code === 'ENOTDIR') return null; // none, or cut short
+    throw e;
+  }
+  const names = (await disk().readdir(folder)).filter((x) => x.endsWith('.f32')).sort();
+  const parts = await Promise.all(names.map(async (x) => {
+    const p = path.join(folder, x), s = await disk().stat(p);
+    return { p, frames: s ? Math.floor(s.size / 4 / meta.channels) : 0 }; // cut short by the crash: whole frames
+  }));
   const k = meta.channels, len = parts.reduce((s, x) => s + x.frames, 0);
   if (![1, 2].includes(k) || !(meta.sr > 0) || !len) return null;
   const ch = Array.from({ length: k }, () => new Float32Array(len));
@@ -72,4 +84,4 @@ async function read(folder) {
   return { meta, ch };
 }
 
-module.exports = { start, stop, clear, read };
+module.exports = { start, stop, clear, aside, read };

@@ -5,6 +5,7 @@ const host = require('../host');
 const E = require('../../core/edit');
 const SCR = require('../../core/script');
 const SP = require('../../core/recspool');
+const { disk } = require('../../core/disk');
 const engine = require('../../audio/engine');
 const D = require('../dialogs');
 const { T, curLine, setLine } = require('./core');
@@ -28,9 +29,17 @@ function add(ch) {
   if (l && !l.star) setLine(l.id, SCR.withStar(t.id));
   afterEdit();
 }
-// at start, after the autosave question: the sound of a recording the last run did not finish
+// at start, after the autosave question: the sound of a recording the last run did not finish, and of those set
+// aside (SP.aside) because their stop could not use them
 async function recover() {
-  const dir = await folder(), got = await SP.read(dir);
+  const dir = await folder(), base = path.dirname(dir);
+  const kept = (await disk().readdir(base)).filter((x) => /^recording-kept-\d+$/.test(x)).sort();
+  let any = false;
+  for (const d of [dir, ...kept.map((x) => path.join(base, x))]) any = (await recoverOne(d)) || any;
+  return any;
+}
+async function recoverOne(dir) {
+  const got = await SP.read(dir);
   if (got) {
     const sec = Math.round(got.ch[0].length / got.meta.sr), when = new Date(got.meta.time).toLocaleString('ko-KR');
     const v = await D.ask({ title: '녹음하다가 꺼진 소리가 있어요.', yes: 'keep',
@@ -45,4 +54,4 @@ async function recover() {
   return !!got;
 }
 
-module.exports = { start, stop: SP.stop, clear: SP.clear, recover };
+module.exports = { start, stop: SP.stop, clear: SP.clear, aside: SP.aside, recover };

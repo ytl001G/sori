@@ -39,7 +39,7 @@ def('markerRename', '마커 이름 바꾸기…', async () => {
   if (!m) return;
   const v = await D.modal({ title: '마커 이름', fields: [{ key: 'name', label: '이름', text: true, value: m.name }],
     okLabel: '바꾸기' });
-  const name = v && String(v.name).trim().slice(0, 100);
+  const name = v && E.cut16(String(v.name).trim(), 100);
   if (!name || name === m.name) return;
   history.commit();
   state.project.markers = MK().map((x) => (x.id === m.id ? { ...x, name } : x));

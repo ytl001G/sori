@@ -72,14 +72,8 @@ function openBlocks(ch, B, th) {
 
 // ---- de-esser: a Linkwitz-Riley split at `freq` (the two bands stay in phase, so turning one down never cancels);
 // the high band goes down while it is nearly as loud as the whole sound ('ㅅ'), up to `amount` dB. worklets.js
-// Deess runs the same rule live. ----
+// Deess runs the same rule live (these constants handed over by chain.js). ----
 const DEESS = { start: -12, full: -3, floor: -50, attack: 1, release: 60 }; // dB, dB, dBFS, ms, ms
-function deessGain(eh, ef, amount) {
-  if (ef < 10 ** (DEESS.floor / 20)) return 1;
-  const d = 20 * Math.log10((eh + 1e-9) / (ef + 1e-9));
-  const t = Math.max(0, Math.min(1, (d - DEESS.start) / (DEESS.full - DEESS.start)));
-  return 10 ** (-amount * t / 20);
-}
 const lr = (type, c, freq, sr) => {
   const s = FX.biquad(type, freq, sr, { q: Math.SQRT1_2 });
   return FX.runBiquads(c, [s, s]);
@@ -225,5 +219,5 @@ const skipNote = (k) => `${LABELS[k]}는 건너뛰었어요 — ${WHY[k] || '조
 
 module.exports = {
   LEVELS, STEPS, CLEAN, GAPS, LABELS, DEESS, HUM_Q, skipNote, quietest, speechDb, soundDb, edgeDb, talkDb, openBlocks,
-  deess, deessGain, hum, humFreqs, humFreq, heardHum, gate, SILENT,
+  deess, hum, humFreqs, humFreq, heardHum, gate, SILENT,
 };

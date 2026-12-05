@@ -5,8 +5,8 @@ use realfft::num_complex::Complex;
 use realfft::RealFftPlanner;
 use std::slice::{from_raw_parts as slice, from_raw_parts_mut as slice_mut};
 
-const N: usize = 1024;
-const HOP: usize = 512;
+pub(crate) const N: usize = 1024;
+pub(crate) const HOP: usize = 512;
 
 /// x0, x1: (count - 1) * HOP + N samples (zeros outside the sound; x1 = x0 for mono); bins: rows pairs [lo, hi) of
 /// FFT bins under N / 2; out: count * rows powers

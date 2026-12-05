@@ -4,13 +4,13 @@
 // state: 'redo' (text changed after recording).
 // The current line's takes live in project.tracks (so the whole editor works on them); line.takes of the
 // current line is stale until stashed. linesNow() gives the lines with the current takes filled in.
-const { uid } = require('./edit');
+const { uid, cut16 } = require('./edit');
 const P = require('./fxparams');
 
 // a line number: text kept as written in the script (1-01, A3, …), or an integer when it is all
 // digits (shown as 005, so 5 and 005 are the same line). toNum: a cell, a name part or a saved value -> number | null
 const toNum = (s) => {
-  const t = String(s ?? '').trim().slice(0, 20);
+  const t = cut16(String(s ?? '').trim(), 20);
   return !t ? null : /^\d{1,6}$/.test(t) ? +t || null : t;
 };
 const pad = (n) => (typeof n === 'string' ? n : String(n).padStart(3, '0'));

@@ -11,12 +11,13 @@ const IDLE = 30000;
 // own (a long take's channels, voice.js) starts a blob that loads the same file: WebView2 fetches no worker script a
 // worker asks for, but does fetch its importScripts. SORI_WORKER: that file's real address. Plain Node: worker.js here
 const FILE = () => require('path').join(__dirname, 'worker.js');
+let blob = null; // made once: a worker's own workers come and go (30 s idle) and all start from it
 function URL_OF() {
   if (globalThis.SORI_BUILD) return new URL('worker.js', globalThis.SORI_BUILD).href;
   if (!globalThis.SORI_BUNDLED) return require('url').pathToFileURL(FILE()).href;
   const at = JSON.stringify(globalThis.SORI_WORKER || globalThis.location.href);
   const src = `self.SORI_WORKER = ${at}; importScripts(${at});`;
-  return URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  return blob || (blob = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
 }
 const free = [], waiting = [];
 let made = 0, idle = null;

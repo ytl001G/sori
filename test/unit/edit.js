@@ -1,6 +1,11 @@
 // Edit operations on clips (src/core/edit.js).
 const { assert, E, t, clip, ones } = require('./helpers');
 
+t('cut16: a name cut in UTF-16 units never ends in half an emoji (sori_core::js::slice16)', () => {
+  assert.strictEqual(E.cut16('x'.repeat(99) + '😀', 100), 'x'.repeat(99), 'the half is dropped');
+  assert.strictEqual(E.cut16('x'.repeat(98) + '😀', 100), 'x'.repeat(98) + '😀', 'a whole one stays');
+  assert.strictEqual(E.cut16(12345, 3), '123');
+});
 t('split keeps samples and positions', () => {
   const c = clip(100, 50);
   const [l, r] = E.splitClip(c, 120);

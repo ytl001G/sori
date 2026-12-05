@@ -78,4 +78,4 @@ for (let i = 0; i < 256; i++) {
   for (let c = 0; c < 3; c++) LUT[i * 3 + c] = STOPS[k][c] + (STOPS[k + 1][c] - STOPS[k][c]) * u;
 }
 
-module.exports = { get, work, prune, computeCols, ROWS, HOP, LUT, isPending: () => pending.size > 0 };
+module.exports = { get, work, prune, computeCols, ROWS, N, HOP, LUT, isPending: () => pending.size > 0 };

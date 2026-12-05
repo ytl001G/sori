@@ -19,6 +19,7 @@ fn code_of(e: &io::Error) -> &'static str {
         Some(2 | 3 | 123 | 161) => "ENOENT",
         Some(5) => "EPERM",
         Some(32 | 33) => "EBUSY",
+        Some(39 | 112) => "ENOSPC",
         Some(80 | 183) => "EEXIST",
         Some(145) => "ENOTEMPTY",
         Some(267) => "ENOTDIR",

@@ -147,7 +147,7 @@ const lineInfo = (c, l) => describeScript(c.p).lines.find((x) => x.name === SC.l
 
 // ---- arguments ----
 function name(s) {
-  const n = String(s).trim().slice(0, 100);
+  const n = E.cut16(String(s).trim(), 100);
   if (!n) fail('BAD_ARG', 'the name is empty');
   return n;
 }

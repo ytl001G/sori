@@ -94,8 +94,10 @@ function peaks(ch, floor = 0) {
 // so without delay: every averaged value covers the frame it lands on, so no frame and no point up to the next one
 // (pk, true peak) goes above the ceiling. A 50 ms release follows; it only ever lowers the gain further. k: a gain
 // first (the sound and its peaks times k, each stored as float32, as a scaled copy would be; no copy is made)
+// the limiter's hold and average length in frames (5 ms; the live one in worklets.js and the latency in chain.js too)
+const limWindow = (sr) => Math.max(2, Math.round(sr * 0.005));
 function limit(ch, sr, ceilingDb = -1, pk = null, k = 1) {
-  const n = ch[0].length, L = Math.max(2, Math.round(sr * 0.005)), c = 10 ** (ceilingDb / 20);
+  const n = ch[0].length, L = limWindow(sr), c = 10 ** (ceilingDb / 20);
   const y = ch.map(() => new Float32Array(n)), rel = 1 - Math.exp(-1 / (sr * 0.05)), m = WASM.get();
   const top = pk || peaks(ch, c / k);
   // the gain per frame is Rust (tp.rs), fed in steps: its gains come L - 1 frames behind the peaks
@@ -131,6 +133,7 @@ async function toLoudness(ch, sr, target, peaksOf = peaks) {
     const k = 10 ** (gainDb / 20), f = 10 ** (-1 / 20) / k;
     // peaks scale with the gain: read once, exact down to half the ceiling's level (a later pass raises it a little)
     if (f < floor) pk = await peaksOf(ch, (floor = f / 2));
+    y = null; // the last pass's result goes before the next is made (an hour of stereo: 1.4 GB)
     y = limit(ch, sr, -1, pk, k);
     const off = target - integrated(y, sr);
     if (Math.abs(off) < 0.1) break;
@@ -139,4 +142,4 @@ async function toLoudness(ch, sr, target, peaksOf = peaks) {
   return y;
 }
 
-module.exports = { integrated, limit, toLoudness, peaks, tpTaps, TP_HALF };
+module.exports = { integrated, limit, limWindow, toLoudness, peaks, tpTaps, TP_HALF };
