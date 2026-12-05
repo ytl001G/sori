@@ -21,6 +21,12 @@ whose own LICENSE file is only the LAME FAQ, and the MIT texts of fft.js and wor
 | Pretendard 1.3.9 | UI font | SIL Open Font License 1.1 (`node_modules/pretendard/dist/LICENSE.txt`) | Copyright (c) 2021, Kil Hyung-jin | https://github.com/orioncactus/pretendard |
 | fdlibm (e_pow.c, as in V8's ieee754.cc) | `src-tauri/cli/src/pow.rs`: dB to gain with the same bits as the JS app | permissive notice kept in the file ("Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved") | Copyright (C) 2004 by Sun Microsystems, Inc. | https://www.netlib.org/fdlibm/ |
 | Electron | the app shell | MIT (Chromium and others: `LICENSES.chromium.html` next to `Sori.exe`) | GitHub Inc. and contributors | https://github.com/electron/electron |
+| Tauri 2.13 (tauri, tauri-runtime-wry, tauri-utils, wry, tao) | the Tauri shell (`src-tauri/`, not released yet) | MIT OR Apache-2.0 (tao: Apache-2.0) | The Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/tauri |
+| tauri-plugin-dialog 2.9, tauri-plugin-single-instance 2.5 | Tauri shell: file dialogs, one window per user | MIT OR Apache-2.0 | The Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/plugins-workspace |
+| webview2-com 0.39, windows 0.62 | Tauri shell: WebView2 settings (mic permission, crashed page), the live pipe's flush | MIT OR Apache-2.0 | Microsoft Corporation and contributors | https://github.com/wravery/webview2-rs, https://github.com/microsoft/windows-rs |
+| tokio 1.54 | Tauri shell: the live pipe, the CLI child in smoke runs | MIT | Copyright (c) Tokio Contributors | https://github.com/tokio-rs/tokio |
+| serde, serde_json, getrandom | Tauri shell: messages to the page, the live pipe's random name | MIT OR Apache-2.0 | Erick Tryzelaar, David Tolnay; The Rust Project Developers | https://github.com/serde-rs, https://github.com/rust-random/getrandom |
+| Other crates in the Tauri build (`cargo tree -p sori-app -e normal` in `src-tauri/`) | used by the crates above | mostly MIT OR Apache-2.0; also MPL-2.0 (cssparser, selectors, dtoa-short, option-ext: unmodified, source at crates.io), Unicode-3.0 (icu_*, zerovec and friends), Zlib (foldhash), BSD-3-Clause (brotli-decompressor, alloc-no-stdlib, sha1_smol) | their authors (each crate's license file) | https://crates.io |
 
 ## LGPL libraries (lamejs, soundtouchjs)
 
