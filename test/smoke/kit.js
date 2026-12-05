@@ -31,7 +31,7 @@ const sel = (a, b, tracks = T()) => {
 const tone = (f) => Float32Array.from({ length: sr * 2 },
   (_, i) => 0.4 * Math.sin(2 * Math.PI * f * i / sr) + (Math.random() - 0.5) * 0.02);
 const wav = path.join(dir, 'tone.wav');
-const packaged = host.root.includes('.asar'); // the installed app has no node/electron to run the CLI with
+const packaged = host.test.packaged; // the installed app has no node/electron to run the CLI with
 const shots = process.env.SORI_SHOTS; // a folder: the screenshot steps run and write there
 
 async function install() {

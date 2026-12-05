@@ -15,18 +15,13 @@ function on(ch, f) {
 // also used by smoke to play a message from main (a .vproj double-clicked while Sori runs)
 function emit(ch, ...a) { for (const f of handlers[ch] || []) f(...a); }
 
-// file:///C:/a%20b/ -> C:\a b\ (the page is <root>/src/ui/index.html; an .asar when installed)
-const fromUrl = (u) => decodeURIComponent(new URL(u).pathname).replace(/^\/([a-zA-Z]:)/, '$1').replace(/\//g, '\\');
-
 module.exports = {
   invoke: (ch, ...a) => H.invoke(ch, ...a),
   send: (ch, ...a) => H.send(ch, ...a),
   on, emit,
   zoom: (pct) => H.zoom(pct),
   zoomNow: () => H.zoomNow(),
-  pathOf: (file) => H.pathOf(file),
   args: H.args,
   disk: H.disk,
   test: H.test,
-  root: fromUrl(new URL('../../', location.href)),
 };

@@ -139,4 +139,14 @@ module.exports = [
     assert(!state.backupDue, 'not due: it is that backup');
     await C.openProject(p); assert(state.filePath === p && !state.saveHint, 'back to the file');
   }],
+  ['dropped files: the host hands paths; below the tracks a new track, outside the timeline nothing', async () => {
+    const { wav, until } = require('./kit');
+    const rc = document.getElementById('timeline').getBoundingClientRect(), n = T().length;
+    host.emit('drop', { paths: [wav], x: rc.left + rc.width / 2, y: rc.bottom - 4 });
+    await until(() => T().length === n + 1, 'a new track from the drop');
+    const top = document.getElementById('topbar').getBoundingClientRect();
+    host.emit('drop', { paths: [wav], x: top.left + 4, y: top.top + 4 });
+    await wait(200); assert(T().length === n + 1, 'a drop outside the timeline added ' + (T().length - n - 1));
+    await C.run('undo'); assert(T().length === n, 'one undo step');
+  }],
 ];

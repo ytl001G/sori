@@ -187,6 +187,25 @@ test/smoke.js           scripted end-to-end run inside Electron (npm run smoke);
 Requires point down only: `ui -> audio -> core`, `cli -> audio -> core` (cli is a top layer like ui; main.js requires
 `cli/pipe`). Views (`timeline`, `panels/`, `menus`) read state and call commands.
 
+## Host contract (window.soriHost)
+What a shell hands the page (Electron: preload.js + main.js; Tauri: the same shape). src/ui/host.js is its only user.
+Errors keep `e.code` (Node's names: ENOENT, EBUSY...).
+- `invoke(ch, ...a)` -> Promise:
+  - `open-dialog` (opts) -> `{ canceled, filePaths }`; opts as Electron: `title`, `properties` (openFile,
+    openDirectory, createDirectory, multiSelections), `filters` [{ name, extensions }]
+  - `save-dialog` (opts) -> `{ canceled, filePath }`; `title`, `defaultPath`, `filters`
+  - `user-data` -> the data folder (`%APPDATA%\Sori`); `start-file` -> the .vproj Sori was started with, or null
+    (asked once, after the recovery question)
+  - smoke only: `win` (minimize | restore), `resize` (w, h), `capture` (png path)
+- `send(ch, ...a)`: `set-dirty` (bool), `recovery` (bool: the page is asking about the autosave, never close),
+  `close-now`, `live-reply` (id, result), `toggle-devtools`, `smoke-done` (ok, log)
+- `on(ch, f)`: `ask-close` (unsaved: the page asks, then sends close-now), `open-path` (p: a .vproj opened while
+  running), `live` (id, request: a sori live command), `drop` ({ paths, x, y }: files dropped on the window, client px)
+- `zoom(pct)`, `zoomNow()` -> factor; `args` (argv: --smoke), `env` (smoke only), `platform`
+- `disk`: core/disk.js ops (readFile readText readRange writeFile writeAtomic rename rm rmdir mkdir stat readdir),
+  async, bytes as Uint8Array, a missing file is null from stat
+- `test` (smoke only, else null): `cli(cwd, ...argv)` -> { out, err }, `tmpdir`, `packaged`
+
 ## Data model
 All time positions and lengths are **integer sample frames at the project sample rate**
 (`project.sampleRate`, = AudioContext rate). The AudioContext starts at the 새 프로젝트 rate from settings

@@ -66,13 +66,13 @@ function setupDrop(wrap) {
     hintEl.textContent = h.zone === 'lane' ? `'${h.track.name}'${take ? '' : ' 트랙'}의 이 위치에 놓아요`
       : `여기에 놓으면 새 ${take ? '테이크' : '트랙'}로 추가돼요`;
   });
-  wrap.addEventListener('drop', (e) => {
-    e.preventDefault(); depth = 0; hintEl.hidden = true;
-    const paths = [...e.dataTransfer.files].map((f) => host.pathOf(f)).filter(Boolean);
-    if (!paths.length) return;
+  wrap.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; hintEl.hidden = true; });
+  // the paths come from the host (a page sees no file paths): only a drop on the timeline counts
+  host.on('drop', ({ paths, x: cx, y: cy }) => {
+    if (!wrap.contains(document.elementFromPoint(cx, cy))) return;
     const proj = paths.find((p) => p.toLowerCase().endsWith('.vproj'));
     if (proj) return C.openProject(proj);
-    const [x, y] = M.localXY(e), h = hit(x, y);
+    const [x, y] = M.localXY({ clientX: cx, clientY: cy }), h = hit(x, y);
     C.importAudio(paths, h.zone === 'lane' ? { trackId: h.track.id, at: h.frame } : null);
   });
 }

@@ -14,10 +14,16 @@ const SMOKE = process.argv.includes('--smoke');
 contextBridge.exposeInMainWorld('soriHost', {
   invoke: (ch, ...a) => ipcRenderer.invoke(ch, ...a),
   send: (ch, ...a) => ipcRenderer.send(ch, ...a),
-  on: (ch, f) => { ipcRenderer.on(ch, (_e, ...a) => f(...a)); },
+  // 'drop': files dropped on the window as { paths, x, y } (client px); Tauri builds it from its own drop event
+  on: (ch, f) => {
+    if (ch !== 'drop') return void ipcRenderer.on(ch, (_e, ...a) => f(...a));
+    document.addEventListener('drop', (e) => {
+      const paths = [...e.dataTransfer.files].map((x) => webUtils.getPathForFile(x)).filter(Boolean);
+      if (paths.length) f({ paths, x: e.clientX, y: e.clientY });
+    });
+  },
   zoom: (pct) => webFrame.setZoomFactor(pct / 100),
   zoomNow: () => webFrame.getZoomFactor(),
-  pathOf: (file) => webUtils.getPathForFile(file),
   args: process.argv,
   env: SMOKE ? { ...process.env } : {},
   platform: process.platform,
@@ -26,5 +32,6 @@ contextBridge.exposeInMainWorld('soriHost', {
   test: SMOKE ? {
     cli: (cwd, ...argv) => ipcRenderer.invoke('cli-run', cwd, ...argv),
     tmpdir: require('os').tmpdir(),
+    packaged: __dirname.includes('.asar'),
   } : null,
 });
