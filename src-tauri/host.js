@@ -1,7 +1,8 @@
 // Tauri's window.soriHost: the same shape Electron's preload.js gives (docs/architecture.md "Host contract"), built
 // on Tauri's invoke and events. src/main.rs runs it before the page, after window.__SORI_BOOT = { args, env, smoke,
-// tmpdir }. Errors from Rust come as { message, code } and are thrown as an Error with that e.code.
-(() => {
+// tmpdir }. Errors from Rust come as { message, code } and are thrown as an Error with that e.code. A block, not a
+// function: its consts stay out of the page's scope.
+{
   const BOOT = window.__SORI_BOOT;
   const T = () => window.__TAURI__;
   const call = (cmd, args, opts) => T().core.invoke(cmd, args, opts).catch((e) => {
@@ -57,4 +58,4 @@
       packaged: false,
     } : null,
   };
-})();
+}
