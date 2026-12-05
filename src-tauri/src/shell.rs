@@ -125,11 +125,21 @@ pub fn guard_close(win: &WebviewWindow) {
     });
 }
 
+/// the screen scale a hidden smoke run draws at: 1.5, a fractional scale (Electron's offscreen smoke covers 1);
+/// SORI_SCALE sets another
+pub fn hidden_scale() -> f64 {
+    std::env::var("SORI_SCALE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|s: &f64| *s > 0.0)
+        .unwrap_or(1.5)
+}
+
 /// Electron's window sizes (setSize, minWidth) are the outer window's; Tauri's are the inner. A hidden smoke run
 /// draws at scale 1 (as Electron's offscreen window), so its CSS px are physical px
 pub fn outer(win: &WebviewWindow, w: f64, h: f64) -> PhysicalSize<f64> {
     let s = if win.state::<Shell>().hidden {
-        1.0
+        hidden_scale()
     } else {
         win.scale_factor().unwrap_or(1.0)
     };

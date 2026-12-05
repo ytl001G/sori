@@ -32,7 +32,11 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         ARGS.into()
     };
     if sh.hidden {
-        args += " --force-device-scale-factor=1"; // as Electron's offscreen window
+        // a fixed scale, so a run does not depend on the screen it starts on
+        args += &format!(
+            " --force-device-scale-factor={}",
+            crate::shell::hidden_scale()
+        );
     }
     let mut b = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("src/ui/index.html".into()))
         .title("Sori")
@@ -54,6 +58,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             .position(-32000.0, -32000.0)
             .skip_taskbar(true)
             .focused(false)
+            .visible(false) // shown below without activating (no_activate)
             .always_on_bottom(true);
     }
     let win = b.build()?;
@@ -61,6 +66,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     win.set_size(outer(&win, 1400.0, 860.0))?;
     win.set_min_size(Some(outer(&win, 900.0, 560.0)))?;
     let hidden = sh.hidden;
+    if hidden {
+        no_activate(&win)?;
+    }
     let app2 = app.clone();
     win.with_webview(move |wv| unsafe {
         if let Ok(core) = wv.controller().CoreWebView2() {
@@ -68,6 +76,26 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         }
     })?;
     Ok(win)
+}
+
+/// the hidden smoke window never comes to the front: a window that cannot be activated (not by a click, focus() or
+/// the WebView taking focus), not in Alt+Tab, shown at the bottom of the stack without activating
+fn no_activate(win: &WebviewWindow) -> tauri::Result<()> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let hwnd = HWND(win.hwnd()?.0 as _);
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            ex | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW).0 as isize,
+        );
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+        let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags);
+    }
+    Ok(())
 }
 
 unsafe fn setup(core: &ICoreWebView2, app: &AppHandle, muted: bool) -> windows_core::Result<()> {

@@ -17,8 +17,15 @@ function sameAsFull() {
   const cv = document.getElementById('timeline'), g = cv.getContext('2d');
   const px = () => g.getImageData(0, 0, cv.width, cv.height).data;
   timeline.draw(false); const a = px(); timeline.draw(true); const b = px();
-  let bad = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 2) bad++;
-  return bad === 0;
+  let bad = 0, max = 0, x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i] - b[i]);
+    if (d <= 2) continue;
+    const px = (i >> 2) % cv.width, py = Math.floor((i >> 2) / cv.width);
+    bad++; max = Math.max(max, d);
+    x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+  }
+  return bad === 0 || `${bad} values differ (max ${max}) in x ${x0}-${x1}, y ${y0}-${y1} of ${cv.width}x${cv.height}`;
 }
 
 module.exports = [
@@ -96,7 +103,8 @@ module.exports = [
     assert(refused && engine.recording(), 'latency measure replaced the take');
     await wait(800);
     assert(C.recTrim(engine.recLead()) >= sr * 0.5, 'live view ignores the count-in: ' + C.recTrim(engine.recLead()));
-    assert(sameAsFull(), 'the recording lane drawn piece by piece differs from a full redraw');
+    const same = sameAsFull();
+    assert(same === true, 'the recording lane drawn piece by piece differs from a full redraw: ' + same);
     await C.run('toggleMetro'); assert(state.recording && !S.get().metronome, 'metronome toggle while recording');
     await C.run('undo');
     assert(state.recording && T().length === n + 1 && state.project.markers.length === m0,

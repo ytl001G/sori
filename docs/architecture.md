@@ -62,7 +62,8 @@ src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ 
                         context menu, crashed page noted), dialog.rs (Electron's dialog options), disk.rs (core/disk
                         ops: Node error codes, raw bytes both ways, writeAtomic = sori-core safewrite), live.rs (the
                         sori live pipe, pipe.js's framing and names). --smoke: temp data + WebView2 folder, fake mic,
-                        own pipe, scale 1, off screen behind other windows (SORI_SHOW=1 shows it); capture not done
+                        own pipe, scale 1.5 (SORI_SCALE; Electron's smoke covers 1), off screen at the bottom of the
+                        window stack and never activated (WS_EX_NOACTIVATE; SORI_SHOW=1 shows it); capture not done
 src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
                         export/read and .vproj load/save giving the same bytes as src/core (parity tests against
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
@@ -221,7 +222,8 @@ Errors keep `e.code` (Node's names: ENOENT, EBUSY...).
   - `user-data` -> the data folder (`%APPDATA%\Sori`); `start-file` -> the .vproj Sori was started with, or null
     (asked once, after the recovery question)
   - smoke only: `win` (minimize | restore), `resize` (w, h), `capture` (png path)
-- `send(ch, ...a)`: `set-dirty` (bool), `recovery` (bool: the page is asking about the autosave, never close),
+- `send(ch, ...a)`: `set-dirty` (bool), `recovery` (bool: the page is asking about / loading the
+  autosave: a close then neither asks nor deletes the autosave),
   `close-now`, `live-reply` (id, result), `toggle-devtools`, `smoke-done` (ok, log)
 - `on(ch, f)`: `ask-close` (unsaved: the page asks, then sends close-now), `open-path` (p: a .vproj opened while
   running), `live` (id, request: a sori live command), `drop` ({ paths, x, y }: files dropped on the window, client px)

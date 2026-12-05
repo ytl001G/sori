@@ -162,8 +162,12 @@ function draw(full = true) {
   try { paint(); } finally { if (band) g.restore(); }
 }
 function paint() {
-  const { g, W, H } = cv;
-  g.fillStyle = cv.col.bg; g.fillRect(0, 0, W, H);
+  const { g, W } = cv;
+  // the whole pixel buffer: at a 150% scale H * dpr can end mid-pixel (1108.5 of 1109 rows), and a half-covered last
+  // row blended with what was there before on every redraw
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = cv.col.bg; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+  g.restore();
   const step = STEPS.find((s) => s * pps() >= 90) || 3600, bg = state.project.grid === 'beats' ? beatGrid() : null;
   const t0 = v.scrollX, t1 = v.scrollX + W / pps(), r = state.sel.range;
   drawLanes();
