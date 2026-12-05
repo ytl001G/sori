@@ -89,18 +89,23 @@ function biquad(type, f0, sr, { db = 0, q = 0.707 } = {}) {
   return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
 }
 // filters in series over one channel: the loop is Rust (src-tauri/wasm/src/bq.rs), the same bits as the JS loop
-// it replaced (double filter memory, each stage's output stored as float32)
-function runBiquads(x, stages) {
-  const m = WASM.get(), y = new Float32Array(x.length), k = stages.length;
+// it replaced (double filter memory, each stage's output stored as float32). f(part, at): each filtered piece in
+// turn (a view into the module's memory, valid during the call), so a reader needs no copy of the whole channel
+function biquadSteps(x, stages, f) {
+  const m = WASM.get(), k = stages.length;
   const mem = [Float64Array.from(stages.flat()), new Float64Array(4 * k), new Float32Array(Math.min(STEP, x.length))];
   WASM.withMem(mem, (co, st, buf) => {
     for (let at = 0; at < x.length; at += STEP) {
       const part = x.subarray(at, at + STEP);
       new Float32Array(m.memory.buffer, buf, part.length).set(part);
       m.bq_run(buf, part.length, co, k, st);
-      y.set(new Float32Array(m.memory.buffer, buf, part.length), at);
+      f(new Float32Array(m.memory.buffer, buf, part.length), at);
     }
   });
+}
+function runBiquads(x, stages) {
+  const y = new Float32Array(x.length);
+  biquadSteps(x, stages, (part, at) => y.set(part, at));
   return y;
 }
 const runBiquad = (x, stage) => runBiquads(x, [stage]);
@@ -256,5 +261,5 @@ function noiseReduce(ch, sr, { profile, reduction = 12, sensitivity = 6 }) {
 
 module.exports = {
   gain, normalize, fadeIn, fadeOut, silence, reverse, tempo, pitch, eq, eqStages, biquadMag, compressor, echo, reverb,
-  echoTail, noiseProfile, noiseReduce, peak, biquad, runBiquad, runBiquads, STEP,
+  echoTail, noiseProfile, noiseReduce, peak, biquad, runBiquad, runBiquads, biquadSteps, STEP,
 };

@@ -94,6 +94,9 @@ src/core/  (plain Node, no DOM / AudioContext)
   effects.js            pure DSP effects: (channels, sampleRate, params) -> channels; EQ stage math for the graph
   fxparams.js           effect fields, ranges, labels, presets, clamp/validate for track + master chains
   loudness.js           BS.1770 integrated loudness (LUFS) and an offline lookahead limiter (음량 맞추기)
+                        Neither holds a copy of a whole channel: the K-weighting is read a piece at a time
+                        (effects.biquadSteps) and the limiter takes the gain to apply first (an hour of stereo: 음량
+                        맞추기 15.2 s -> 12.4 s, the same bits)
   voice.js              목소리 정리 steps (one strength word each), the noise floor (quietest 0.5 s), de-esser and hum
                         filters shared with the effect panel, 50/60 Hz listening
   audiopack.js          packs a source for .vproj v4: 16-bit exact / 24-bit, fixed predictors + Rice, verified

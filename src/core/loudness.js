@@ -20,15 +20,22 @@ function blocks(ch, sr) {
   const st = kStages(sr), B = Math.round(0.4 * sr), H = Math.round(0.1 * sr), n = ch[0].length, out = [];
   const count = n >= B ? Math.floor((n - B) / H) + 1 : 0;
   // the running sum of squares, kept only where a block starts (a) or ends (b): the sum at every sample was 8 bytes
-  // a sample (1.4 GB a channel for an hour)
+  // a sample (1.4 GB a channel for an hour). Read from the filter a piece at a time: no filtered copy of the channel
   const pre = ch.map((c) => {
-    const x = FX.runBiquads(c, st), a = new Float64Array(count), b = new Float64Array(count);
+    const a = new Float64Array(count), b = new Float64Array(count);
     let p = 0, i = 0, ia = 0, ib = 0;
-    while (ib < count) { // block ia starts at ia * H, block ib ends at ib * H + B: whichever comes first
-      const start = ia < count && ia * H <= ib * H + B, to = start ? ia * H : ib * H + B;
-      for (; i < to; i++) p += x[i] * x[i];
-      if (start) a[ia++] = p; else b[ib++] = p;
-    }
+    FX.biquadSteps(c, st, (x, at) => { // x[j] is frame at + j; the sums in locals (a closure's own are slow to write)
+      const end = at + x.length;
+      let q = p, k = i;
+      while (ib < count) { // block ia starts at ia * H, block ib ends at ib * H + B: whichever comes first
+        const start = ia < count && ia * H <= ib * H + B, to = start ? ia * H : ib * H + B;
+        for (let j = k - at, stop = Math.min(to, end) - at; j < stop; j++) q += x[j] * x[j];
+        k = Math.max(k, Math.min(to, end));
+        if (to > end) break;
+        if (start) a[ia++] = q; else b[ib++] = q;
+      }
+      p = q; i = k;
+    });
     return [a, b];
   });
   for (let k = 0; k < count; k++) out.push(pre.reduce((z, [a, b]) => z + (b[k] - a[k]) / B, 0));
@@ -85,32 +92,31 @@ function peaks(ch, floor = 0) {
 }
 // Brickwall limiter with the rule of worklets.js Limiter (moving average of a trailing min-hold, 5 ms) but offline,
 // so without delay: every averaged value covers the frame it lands on, so no frame and no point up to the next one
-// (pk, true peak) goes above the ceiling. A 50 ms release follows; it only ever lowers the gain further.
-function limit(ch, sr, ceilingDb = -1, pk = peaks(ch, 10 ** (ceilingDb / 20))) {
+// (pk, true peak) goes above the ceiling. A 50 ms release follows; it only ever lowers the gain further. k: a gain
+// first (the sound and its peaks times k, each stored as float32, as a scaled copy would be; no copy is made)
+function limit(ch, sr, ceilingDb = -1, pk = null, k = 1) {
   const n = ch[0].length, L = Math.max(2, Math.round(sr * 0.005)), c = 10 ** (ceilingDb / 20);
-  const g = new Float32Array(n), rel = 1 - Math.exp(-1 / (sr * 0.05)), m = WASM.get();
+  const y = ch.map(() => new Float32Array(n)), rel = 1 - Math.exp(-1 / (sr * 0.05)), m = WASM.get();
+  const top = pk || peaks(ch, c / k);
   // the gain per frame is Rust (tp.rs), fed in steps: its gains come L - 1 frames behind the peaks
   WASM.withMem([new Float32Array(FX.STEP), new Float32Array(FX.STEP + L)], (pin, pout) => {
     const h = m.lim_new(L, c, rel);
     let made = 0;
-    const take = (k) => { g.set(new Float32Array(m.memory.buffer, pout, k), made); made += k; };
+    const take = (got) => {
+      const g = new Float32Array(m.memory.buffer, pout, got);
+      for (let j = 0; j < ch.length; j++) {
+        const x = ch[j].subarray(made, made + got), out = y[j].subarray(made, made + got);
+        for (let i = 0; i < got; i++) out[i] = Math.fround(x[i] * k) * g[i];
+      }
+      made += got;
+    };
     for (let at = 0; at < n; at += FX.STEP) {
-      const part = pk.subarray(at, at + FX.STEP);
-      new Float32Array(m.memory.buffer, pin, part.length).set(part);
+      const part = top.subarray(at, at + FX.STEP), v = new Float32Array(m.memory.buffer, pin, part.length);
+      for (let i = 0; i < part.length; i++) v[i] = part[i] * k;
       take(m.lim_push(h, pin, part.length, pout));
     }
     take(m.lim_end(h, pout));
   });
-  return ch.map((x) => {
-    const y = new Float32Array(n);
-    for (let i = 0; i < n; i++) y[i] = x[i] * g[i];
-    return y;
-  });
-}
-// x * k (a plain loop: a callback per sample took a third of 음량 맞추기's time)
-function scaled(x, k) {
-  const y = new Float32Array(x.length);
-  for (let i = 0; i < x.length; i++) y[i] = x[i] * k;
   return y;
 }
 
@@ -125,7 +131,7 @@ async function toLoudness(ch, sr, target, peaksOf = peaks) {
     const k = 10 ** (gainDb / 20), f = 10 ** (-1 / 20) / k;
     // peaks scale with the gain: read once, exact down to half the ceiling's level (a later pass raises it a little)
     if (f < floor) pk = await peaksOf(ch, (floor = f / 2));
-    y = limit(ch.map((x) => scaled(x, k)), sr, -1, scaled(pk, k));
+    y = limit(ch, sr, -1, pk, k);
     const off = target - integrated(y, sr);
     if (Math.abs(off) < 0.1) break;
     gainDb += off;

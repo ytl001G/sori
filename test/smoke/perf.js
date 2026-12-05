@@ -3,6 +3,7 @@
 const { state, changed, makeTrack } = require('../../src/core/state');
 const E = require('../../src/core/edit');
 const SHA = require('../../src/core/sha1');
+const W = require('../../src/core/workers');
 const C = require('../../src/ui/commands');
 const SC = require('../../src/core/script');
 const timeline = require('../../src/ui/timeline');
@@ -59,13 +60,16 @@ async function fxLong(min) {
   const lane = makeTrack({ name: '긴 테이크', clips: [E.makeClip(E.makeSource(longTake(min)), 0, '말')] });
   state.project.tracks = [lane]; state.sel.activeTrackId = lane.id;
   changed(); sel(0, min * 60, [lane]);
+  const run = W.run, jobs = []; // the time on workers, apart from the page's own
+  W.run = (...a) => { const t0 = performance.now(); return run(...a).finally(() => jobs.push(ms(t0))); };
   const t = performance.now();
-  await C.run('voiceClean');
+  try { await C.run('voiceClean'); } finally { W.run = run; }
   const took = ms(t), h = SHA.create();
   for (const c of T()[0].clips) { // the part of each source the clip plays
     for (const x of c.src.ch) h.update(new Uint8Array(x.buffer, x.byteOffset + c.offset * 4, c.length * 4));
   }
-  log.push(`fx ${min} min stereo, 한 번에 깔끔하게: ${took} ms, ${mb()}, ${T()[0].clips.length} clips, sha1 ${h.digest()}`);
+  log.push(`fx ${min} min stereo, 한 번에 깔끔하게: ${took} ms (worker ${jobs.join(' + ')} ms), ${mb()}, `
+    + `${T()[0].clips.length} clips, sha1 ${h.digest()}`);
 }
 
 module.exports = [
