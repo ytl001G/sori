@@ -1,0 +1,25 @@
+//! The .vproj container (src/core/fileio.js), little endian:
+//! `"VPRJ" | u32 version | u32 jsonLen | JSON (utf8) | padding to 4 | packed source blobs`.
+//! Versions 1-3 (float32 sound) load; saves are version 4. A backup (`pool: true`) names each blob by its sha1
+//! instead of carrying it.
+mod model;
+mod read;
+mod sources;
+mod write;
+
+pub use model::{Clip, Line, Marker, Packed, Project, Script, Source, Track};
+pub use read::load;
+pub use sources::Pool;
+pub use write::{save_project, save_thin};
+
+use std::path::Path;
+
+/// Reads a .vproj file (not a backup piece: those need `load` with a pool).
+pub fn open(path: &Path) -> crate::Result<Project> {
+    load(&std::fs::read(path)?, None)
+}
+
+/// Saves the project to `path` atomically (temp file, fsync, rename).
+pub fn save(path: &Path, p: &Project) -> crate::Result<()> {
+    Ok(crate::safewrite::write_atomic(path, &save_project(p))?)
+}

@@ -1,0 +1,15 @@
+[package]
+name = "sori-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Sori file formats: audiopack, WAV, .vproj (a port of src/core)"
+publish = false
+
+[lib]
+name = "sori_core"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha1_smol = "1"
