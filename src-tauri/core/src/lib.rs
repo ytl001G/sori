@@ -3,7 +3,7 @@
 #![warn(clippy::too_many_lines)]
 
 pub mod audiopack;
-mod js;
+pub mod js;
 pub mod safewrite;
 pub mod vproj;
 pub mod wav;
