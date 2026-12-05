@@ -3,12 +3,14 @@
 Sori itself is under the MIT License (`LICENSE`). It ships these libraries unmodified, each under its own license.
 Most license texts come with each package (`node_modules/<package>/`, inside the installed app's `resources/app.asar`);
 the ones a package does not ship are in `licenses/` (also inside `app.asar`): the LGPL-3.0 and GPL-3.0 texts for lamejs,
-whose own LICENSE file is only the LAME FAQ, and the MIT texts of fft.js and worker-f.
+whose own LICENSE file is only the LAME FAQ, the MIT texts of fft.js and worker-f, and the BSD-3-Clause text of
+sha1_smol (compiled into the page's `build/sha1.wasm`, inside `build/app.js`).
 
 | Library | Used for | License | Copyright | Source |
 |---|---|---|---|---|
 | @breezystack/lamejs 1.2.7 | MP3 export | LGPL-3.0 (`licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt`) | Alex Zhukov and contributors (a fork of zhuker/lamejs, based on LAME) | https://github.com/shijinyu/lamejs |
 | soundtouchjs 0.3.0 | tempo and pitch changes | LGPL-2.1 | Steve 'Cutter' Blades and contributors (a port of SoundTouch by Olli Parviainen) | https://github.com/cutterbl/SoundTouchJS |
+| sha1_smol 1.0.1 (Rust, compiled to WebAssembly) | blob and backup hashes in the screen | BSD-3-Clause (`licenses/sha1_smol-BSD-3-Clause.txt`) | Copyright (c) 2018, the respective contributors (Armin Ronacher, Koka El Kiwi) | https://github.com/mitsuhiko/sha1-smol |
 | fft.js 4.0.4 | spectrum, noise reduction | MIT (`licenses/fft.js-MIT.txt`) | Copyright Fedor Indutny, 2017 | https://github.com/indutny/fft.js |
 | read-excel-file 9.3.14 | reading .xlsx scripts | MIT | Copyright (c) 2018 gitlab.com/catamphetamine | https://gitlab.com/catamphetamine/read-excel-file |
 | fflate 0.8.3 | used by read-excel-file (unzip .xlsx) | MIT | Copyright (c) 2026 Arjun Barrett | https://github.com/101arrowz/fflate |

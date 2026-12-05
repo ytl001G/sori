@@ -73,13 +73,28 @@ function stageWeb() {
   edit('src/ui/index.html', csp, csp + " connect-src 'self' http://ipc.localhost;");
 }
 
+// sha1 for the page (core/sha1.js): src-tauri/wasm built with cargo (wasm32 target) into build/sha1.wasm
+function wasm() {
+  const cargo = path.join(process.env.USERPROFILE || '', '.cargo', 'bin', 'cargo');
+  const r = require('child_process').spawnSync(fs.existsSync(cargo + '.exe') ? cargo : 'cargo',
+    ['build', '-q', '-p', 'sori-wasm', '--release', '--target', 'wasm32-unknown-unknown'],
+    { cwd: path.join(root, 'src-tauri'), stdio: 'inherit', windowsHide: true });
+  if (r.status !== 0) {
+    throw new Error('cargo could not build src-tauri/wasm (needs: rustup target add wasm32-unknown-unknown)');
+  }
+  fs.copyFileSync(path.join(root, 'src-tauri/target/wasm32-unknown-unknown/release/sori_wasm.wasm'),
+    path.join(out, 'sha1.wasm'));
+}
+
 async function main() {
   fs.mkdirSync(out, { recursive: true });
+  wasm();
+  if (process.argv.includes('--wasm')) return; // npm test: only the module the tests load
   fs.writeFileSync(path.join(out, 'icons.json'), JSON.stringify(icons()));
   fs.copyFileSync(path.join(root, 'src/audio/worklets.js'), path.join(out, 'worklets.js'));
   await lgpl();
   // the screen: process.* comes from the host (preload.js)
-  await esbuild.build({ ...common, entryPoints: { app: 'src/ui/app.js' }, outdir: out,
+  await esbuild.build({ ...common, entryPoints: { app: 'src/ui/app.js' }, outdir: out, loader: { '.wasm': 'binary' },
     alias: { ...common.alias, fs: './src/ui/nofs.js' },
     define: { 'process.env': 'globalThis.soriHost.env', 'process.argv': 'globalThis.soriHost.args',
       'process.platform': '"win32"' },

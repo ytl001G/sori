@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node bundle.js && electron .",
-    "test": "node test/standards.js && node test/run.js",
+    "test": "node bundle.js --wasm && node test/standards.js && node test/run.js",
     "dist": "node bundle.js && electron-builder --win nsis",
     "smoke": "node bundle.js && electron . --smoke",
     "start:tauri": "tauri dev",

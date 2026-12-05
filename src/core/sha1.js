@@ -1,65 +1,47 @@
 'use strict';
-// SHA-1 in plain JS, fed in steps: names a sound blob in the backup pool and a backup group. Node's crypto is not
-// there in a page without Node (Tauri's WebView2), and WebCrypto has no step-by-step digest (blobs reach hundreds
-// of MB).
+// SHA-1, fed in steps: names a sound blob in the backup pool and a backup group. Node (CLI, tests): its crypto. The
+// screen has no Node (Electron's and Tauri's page): the same sha1 as sori-core, built to WebAssembly (src-tauri/wasm,
+// bundle.js -> build/sha1.wasm) and loaded once at start (load, app.js); about 4x faster than plain JS. WebCrypto has
+// no step-by-step digest and blobs reach hundreds of MB.
+const STEP = 1 << 22; // bytes copied into the module per call: its memory stays one step
+let w = null, scratch = 0;
+const enc = new TextEncoder();
+const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
-// one 64-byte block at b[at] into the state h (w: the 80-word schedule, reused)
-function compress(h, w, b, at) {
-  for (let i = 0; i < 16; i++, at += 4) w[i] = (b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3];
-  for (let i = 16; i < 80; i++) {
-    const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
-    w[i] = (x << 1) | (x >>> 31);
-  }
-  let a = h[0], b2 = h[1], c = h[2], d = h[3], e = h[4], t;
-  // four loops, one per round function: no branch per step (about 3x faster)
-  for (let i = 0; i < 20; i++) {
-    t = (((a << 5) | (a >>> 27)) + ((b2 & c) | (~b2 & d)) + e + 0x5a827999 + w[i]) | 0;
-    e = d; d = c; c = (b2 << 30) | (b2 >>> 2); b2 = a; a = t;
-  }
-  for (let i = 20; i < 40; i++) {
-    t = (((a << 5) | (a >>> 27)) + (b2 ^ c ^ d) + e + 0x6ed9eba1 + w[i]) | 0;
-    e = d; d = c; c = (b2 << 30) | (b2 >>> 2); b2 = a; a = t;
-  }
-  for (let i = 40; i < 60; i++) {
-    t = (((a << 5) | (a >>> 27)) + ((b2 & c) | (b2 & d) | (c & d)) + e + 0x8f1bbcdc + w[i]) | 0;
-    e = d; d = c; c = (b2 << 30) | (b2 >>> 2); b2 = a; a = t;
-  }
-  for (let i = 60; i < 80; i++) {
-    t = (((a << 5) | (a >>> 27)) + (b2 ^ c ^ d) + e + 0xca62c1d6 + w[i]) | 0;
-    e = d; d = c; c = (b2 << 30) | (b2 >>> 2); b2 = a; a = t;
-  }
-  h[0] += a; h[1] += b2; h[2] += c; h[3] += d; h[4] += e;
+// the screen: instantiate the module (async: a page may not compile WebAssembly over 4 KB synchronously)
+async function load(bytes) {
+  w = (await WebAssembly.instantiate(bytes, {})).instance.exports;
+  scratch = w.alloc(STEP);
+}
+
+function wasmHasher() {
+  if (!w) throw new Error('sha1: the WebAssembly module is not loaded');
+  const h = w.sha1_new();
+  return {
+    update(x) {
+      const b = typeof x === 'string' ? enc.encode(x) : x;
+      for (let at = 0; at < b.length; at += STEP) {
+        const part = b.subarray(at, at + STEP);
+        new Uint8Array(w.memory.buffer, scratch, part.length).set(part); // memory.buffer may be new after a grow
+        w.sha1_update(h, scratch, part.length);
+      }
+      return this;
+    },
+    digest() {
+      const out = w.alloc(20);
+      w.sha1_digest(h, out);
+      const d = hex(new Uint8Array(w.memory.buffer, out, 20));
+      w.free(out, 20);
+      return d;
+    },
+  };
 }
 
 function create() {
-  const h = new Int32Array([0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]);
-  const w = new Int32Array(80), block = new Uint8Array(64);
-  let fill = 0, total = 0;
-  function update(bytes) {
-    if (typeof bytes === 'string') bytes = new TextEncoder().encode(bytes);
-    let i = 0;
-    total += bytes.length;
-    if (fill) {
-      while (fill < 64 && i < bytes.length) block[fill++] = bytes[i++];
-      if (fill < 64) return api;
-      compress(h, w, block, 0); fill = 0;
-    }
-    for (; i + 64 <= bytes.length; i += 64) compress(h, w, bytes, i);
-    while (i < bytes.length) block[fill++] = bytes[i++];
-    return api;
-  }
-  function digest() {
-    const bits = total * 8, tail = new Uint8Array(fill < 56 ? 64 - fill : 128 - fill), v = new DataView(tail.buffer);
-    tail[0] = 0x80;
-    v.setUint32(tail.length - 8, Math.floor(bits / 2 ** 32));
-    v.setUint32(tail.length - 4, bits >>> 0);
-    update(tail);
-    return [...h].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
-  }
-  const api = { update, digest };
-  return api;
+  if (globalThis.soriHost) return wasmHasher();
+  const h = require('crypto').createHash('sha1');
+  return { update(x) { h.update(x); return this; }, digest: () => h.digest('hex') };
 }
-
 const sha1 = (bytes) => create().update(bytes).digest();
 
-module.exports = { create, sha1 };
+module.exports = { create, sha1, load, wasmHasher };

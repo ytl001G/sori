@@ -5,7 +5,7 @@
   `preload.js` hands it `window.soriHost` (IPC, zoom, dropped file paths, argv, the disk calls of core/disk.js run in
   main), and `src/ui/host.js` is the screen's only user of it, so a later host (Tauri: same screen in WebView2, Rust in
   place of main.js) hands in the same shape. Never load remote URLs. The page's stand-ins for Node: core/disk.js
-  (async file calls, host's in the page, Node's in tests and the CLI), core/sha1.js (plain JS, about 1 s per 200 MB),
+  (async file calls, host's in the page, Node's in tests and the CLI), core/sha1.js (WebAssembly from src-tauri/wasm, about 0.6 s per 200 MB),
   ui/winpath.js (path.win32's part the screen uses, swapped in by bundle.js), read-excel-file/universal (bytes in).
   The CLI's hidden window (src/cli/headless.html) still has Node and runs the source files.
   `backgroundThrottling: false`: loop playback (redraw-loop tick) and the metronome pump (25 ms timer) must keep
@@ -32,6 +32,7 @@
 | `pretendard` | bundled UI font (Inter-based with Hangul), offline |
 | crates of `src-tauri/core` (Rust, not shipped yet) | `serde` + `serde_json` (`preserve_order`: effect settings keep their key order when saved again; `float_roundtrip`: numbers read back exactly), `sha1_smol` (the blobs' sha1, no dependencies); reasons and licenses in `src-tauri/core/README.md` |
 | crates of the Tauri shell `src-tauri/` (sori-app, not shipped yet) | `tauri` + `tauri-build` (the shell; feature `devtools`: 개발자 도구 as in Electron), `tauri-plugin-dialog` (open/save dialogs with Electron's options), `tauri-plugin-single-instance` (one window per user, a second start hands over its .vproj), `webview2-com` + `windows` + `windows-core` (WebView2 calls Tauri has no API for: mic permission, crashed page, mute, no browser context menu; the pipe's FlushFileBuffers; versions pinned to wry's), `tokio` (`net`: the named pipe of sori live; `process`: the CLI child in smoke runs; already Tauri's runtime), `getrandom` (the live pipe's unguessable name), `serde` + `serde_json`. Licenses in THIRD_PARTY_NOTICES.md |
+| `sha1_smol` in `src-tauri/wasm` (shipped, as WebAssembly inside build/app.js) | the screen's SHA-1: about 4x the plain-JS one it replaced (200 MB: 0.6 s vs 2.6 s), the same crate sori-core hashes with; no wasm-bindgen (plain C exports). Building needs cargo and `rustup target add wasm32-unknown-unknown` (bundle.js runs it; npm test runs `bundle.js --wasm`) |
 | crates of `src-tauri/cli` (Rust, not shipped yet) | none new: `sori-core` (path) and `serde_json` (already in sori-core; the answers are built as JSON with the same key order). The argument parser is a hand port of `src/core/args.js` (the same error messages; clap would word them its own way) |
 
 The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`net`) and the hidden window
@@ -67,6 +68,8 @@ src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ 
 src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
                         export/read and .vproj load/save giving the same bytes as src/core (parity tests against
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
+src-tauri/wasm/         crate sori-wasm: SHA-1 (sha1_smol) as a WebAssembly module for the screen (core/sha1.js);
+                        plain C exports (alloc/free, sha1_new/update/digest handles), built by bundle.js
 src-tauri/cli/          Rust binary `sori` (crate sori-cli, on sori-core): the file commands of src/cli that need no
                         audio (info, new, track add/remove/move/set, tempo, clip move/delete/split/set/trim, range
                         delete/keep/insert, marker add/remove/set, script info) with the Node CLI's JSON, error codes
@@ -105,7 +108,10 @@ src/core/  (plain Node, no DOM / AudioContext)
                         cleanTake = one range's pure work (voiceEdit's clean option runs it elsewhere)
   disk.js               the file calls page code makes (readFile, readRange, writeAtomic, stat, ...), async; Node's by
                         default, the host's in the page (use()); uniquePaths, newFolders
-  sha1.js               SHA-1 in plain JS (the page has no crypto module): blob hashes of .vproj and backups
+  sha1.js               SHA-1 of blobs (.vproj, backups) and backup group names, fed in steps: Node's crypto in Node;
+                        in the page (no crypto module) src-tauri/wasm's module (build/sha1.wasm, inside app.js), loaded
+                        once at start (app.js awaits it before recovery / smoke). audiopack stayed JS: the Rust one was
+                        only ~15% faster and its WebAssembly memory grew to 3.5x the take (60 min > the 4 GB cap)
   safewrite.js          every file write: own temp name + fsync + rename (retries a busy Windows rename)
                         The first write into a folder in a run removes temps <file>.<pid>.<n>.tmp of processes no
                         longer running (a write killed midway leaves one, up to the file's size; 40 kills: 24 -> 0);

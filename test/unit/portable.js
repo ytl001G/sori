@@ -1,22 +1,28 @@
-// Plain-JS stand-ins for Node modules the screen cannot use in a page without Node: sha1 (src/core/sha1.js).
+// Stand-ins for Node modules the screen cannot use in a page without Node: sha1 (WebAssembly), xlsx, path.
 const crypto = require('crypto');
 const SH = require('../../src/core/sha1');
 const { assert, t } = require('./helpers');
 
 const node = (b) => crypto.createHash('sha1').update(b).digest('hex');
 
-t('sha1: equals Node crypto at every padding edge, in one go and fed in uneven steps', () => {
+// the screen's sha1 (WebAssembly, built by `node bundle.js --wasm`, which npm test runs first)
+t('sha1: the WebAssembly hasher equals Node crypto at every padding edge, at once and in uneven steps', async () => {
+  await SH.load(require('fs').readFileSync(require('path').join(__dirname, '../../build/sha1.wasm')));
   let seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 24;
   // 55/56/63/64/65 bytes cross the padding edges; 200003 is several blocks and not a whole one
   for (const n of [0, 1, 3, 55, 56, 57, 63, 64, 65, 119, 120, 128, 1000, 200003]) {
     const b = Uint8Array.from({ length: n }, rnd);
-    assert.strictEqual(SH.sha1(b), node(b), `${n} bytes at once`);
-    const h = SH.create();
+    assert.strictEqual(SH.wasmHasher().update(b).digest(), node(b), `${n} bytes at once`);
+    const h = SH.wasmHasher();
     for (let at = 0, step = 1; at < n; at += step, step = (step * 7 + 3) % 97 + 1) h.update(b.subarray(at, at + step));
     assert.strictEqual(h.digest(), node(b), `${n} bytes in steps`);
   }
-  assert.strictEqual(SH.sha1('보컬1 트랙 1'), node('보컬1 트랙 1'), 'a string is hashed as UTF-8');
+  assert.strictEqual(SH.wasmHasher().update('보컬1 트랙 1').digest(), node('보컬1 트랙 1'), 'a string as UTF-8');
+  // more than one 4 MB step, and two hashers open at once (an idle blob hash and a backup group name)
+  const big = Uint8Array.from({ length: (1 << 22) * 2 + 77 }, rnd), a = SH.wasmHasher(), b = SH.wasmHasher();
+  a.update(big.subarray(0, 5)); b.update('그룹'); a.update(big.subarray(5));
+  assert.strictEqual(a.digest(), node(big), 'several steps'); assert.strictEqual(b.digest(), node('그룹'), 'second');
 });
 
 // a stored (uncompressed) zip: enough for a one-sheet .xlsx made here (no binary fixture in the repo)

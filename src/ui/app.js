@@ -206,9 +206,12 @@ wake();
 
 window.addEventListener('beforeunload', () => { engine.stop(); });
 
-if (SMOKE) require('../../test/smoke').run();
+// sha1 in the page is WebAssembly (core/sha1.js): loaded before anything opens a project
+const hashReady = require('../core/sha1').load(require('../../build/sha1.wasm'));
+if (SMOKE) hashReady.then(() => require('../../test/smoke').run());
 else { // crash recovery first, then the .vproj Sori was started with (double-click)
   engine.whenReady().then(async () => {
+    await hashReady;
     await C.recoverAutosave();
     const f = await host.invoke('start-file');
     if (f) await C.openProject(f);

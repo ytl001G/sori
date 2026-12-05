@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "cli"]
+members = ["core", "cli", "wasm"]
 
 [package]
 name = "sori-app"
@@ -24,3 +24,6 @@ getrandom = "0.3"
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"
+
+[profile.release.package.sori-wasm]
+opt-level = 3

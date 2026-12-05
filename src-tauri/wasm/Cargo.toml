@@ -1,0 +1,13 @@
+[package]
+name = "sori-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "SHA-1 (sha1_smol, as sori-core) as a WebAssembly module for the screen (src/core/sha1.js)"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sha1_smol = "1"
