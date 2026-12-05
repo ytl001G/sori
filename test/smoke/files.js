@@ -53,9 +53,14 @@ module.exports = [
     assert(S.get().recent[0] === p, 'recent');
     await C.run('newProject'); assert(T().length === 0 && state.project.markers.length === 0, 'new');
     await C.run('insertSilence'); assert(!history.canUndo() && !state.dirty, 'silence with no track: no step');
-    host.emit('open-path', p); // a .vproj double-clicked while Sori runs (main.js second-instance)
-    for (let i = 0; i < 100 && state.filePath !== p; i++) await wait(20);
-    assert(state.filePath === p && T().length === n && end() === len, 'reopen');
+    // a .vproj double-clicked while Sori runs: the shell's second-start handler, a name with a space and Korean
+    const again = path.join(dir, '다시 열기 1.vproj');
+    await disk().writeFile(again, await disk().readFile(p));
+    // a normal start asks for its own file first (smoke skips it): until then a second start only replaces that
+    assert(await invokeOrig('start-file') === null, 'a smoke run starts with no file');
+    await invokeOrig('second-start', ['Sori.exe', path.basename(again)], dir);
+    for (let i = 0; i < 100 && state.filePath !== again; i++) await wait(20);
+    assert(state.filePath === again && T().length === n && end() === len, 'reopen ' + state.filePath);
     const q = state.project;
     assert(q.bpm === 100 && q.beats === 3 && q.markers.length === 1 && T()[0].fx.eq.low === 4 && q.master.gainDb === -2,
       'v2 fields');
@@ -92,6 +97,9 @@ module.exports = [
       const kept = state.project, n = T().length;
       let p = C.run('newProject'); await answer('취소'); await p;
       assert(state.project === kept && state.dirty && !document.querySelector('.dialog.ask'), '취소 keeps it');
+      await invokeOrig('close-request'); // the shell's own close guard, as a click on the window's X
+      await answer('취소');
+      assert(state.dirty && !document.querySelector('.dialog.ask'), 'a close asks in the window; 취소 keeps it open');
       state.filePath = null; stub.save = path.join(dir, 'asked.vproj');
       p = C.run('newProject'); await answer('저장'); await p;
       assert((await exists(stub.save)) && T().length === 0 && !state.dirty, '저장, then a new project');
@@ -104,7 +112,7 @@ module.exports = [
     sel(0, 0.1); await C.run('delete');
     let release;
     const job = D.busy('test', () => new Promise((r) => { release = r; }));
-    host.emit('open-path', p);
+    await invokeOrig('second-start', ['Sori.exe', p], dir);
     await wait(250);
     assert(state.project === kept && !document.querySelector('.dialog.ask'), 'waits for the job');
     release(); await job;

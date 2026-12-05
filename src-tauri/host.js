@@ -10,21 +10,20 @@
   });
   const invoke = (ch, ...args) => call('host_invoke', { ch, args });
   const send = (ch, ...args) => { call('host_send', { ch, args }).catch((e) => console.error(ch, e)); };
-  // the exact bytes as the raw request body (a view must not carry its whole buffer); text as UTF-8
+  // the data as bytes (a view, no copy); text as UTF-8
   const body = (d) => {
     if (typeof d === 'string') return new TextEncoder().encode(d);
-    const v = ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d);
-    return v.byteLength === v.buffer.byteLength ? v : v.slice();
+    return ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d);
   };
-  // header values are ASCII: the path goes percent-encoded
-  const write = (cmd) => (p, d) => call(cmd, body(d), { headers: { 'sori-path': encodeURIComponent(p) } });
   const op = (name) => (...args) => call('disk_op', { op: name, args });
-  // reads come as WebView2 shared buffers (src/shared.rs: the IPC body moved only 44-70 MB/s): copied out, released
+  // bytes travel as WebView2 shared buffers (src/shared.rs: the IPC body moved only 35-70 MB/s). A read's buffer is
+  // copied out and released; a write's is handed to the writer below, which fills it
   const waiting = new Map();
   let seq = 0;
   window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
-    const { id } = e.additionalData, buf = e.getBuffer(), done = waiting.get(id);
+    const { id, write } = e.additionalData, buf = e.getBuffer(), done = waiting.get(id);
     waiting.delete(id);
+    if (write) return done ? done.res(buf) : window.chrome.webview.releaseBuffer(buf);
     const copy = new Uint8Array(buf).slice();
     window.chrome.webview.releaseBuffer(buf);
     if (done) done.res(copy);
@@ -36,6 +35,17 @@
       if (!posted) { waiting.delete(id); res(new Uint8Array(0)); }
     }, (e) => { waiting.delete(id); rej(e); });
   });
+  // the page fills a buffer Rust made, Rust writes the file from it and closes it; no bytes: no buffer
+  const write = (atomic) => async (path, d) => {
+    const bytes = body(d);
+    if (!bytes.length) return call('disk_write_shared', { path, atomic });
+    const id = ++seq;
+    const got = new Promise((res) => { waiting.set(id, { res }); });
+    try { await call('disk_write_open', { size: bytes.length, id }); } catch (e) { waiting.delete(id); throw e; }
+    const buf = await got;
+    new Uint8Array(buf).set(bytes);
+    try { await call('disk_write_shared', { id, path, atomic }); } finally { window.chrome.webview.releaseBuffer(buf); }
+  };
   let zoom = 1;
 
   if (BOOT.smoke) {
@@ -64,8 +74,8 @@
     disk: {
       readFile: (p) => read({ path: p }),
       readRange: (p, at, n) => read({ path: p, at, n }),
-      writeFile: write('disk_write_file'),
-      writeAtomic: write('disk_write_atomic'),
+      writeFile: write(false),
+      writeAtomic: write(true),
       ...Object.fromEntries(['readText', 'rename', 'rm', 'rmdir', 'mkdir', 'stat', 'readdir'].map((n) => [n, op(n)])),
     },
     test: BOOT.smoke ? {

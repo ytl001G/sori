@@ -144,7 +144,11 @@ function recBand(prevLen) {
   const lane = i.cont ? T().length : T().findIndex((t) => t.id === i.trackId);
   if (lane < 0) return null;
   const x0 = Math.max(0, Math.floor(frameToX(i.start + prevLen - C.recTrim(engine.recLead()))) - 8);
-  return [x0, laneTop(lane), cv.W - x0, LH()];
+  // edges on whole screen pixels: at a 150% scale a CSS edge can fall mid-pixel, and a clip there blends that
+  // column of the new drawing with the old one
+  const d = cv.dpr, lo = (a) => Math.floor(a * d) / d, hi = (a) => Math.ceil(a * d) / d;
+  const x = lo(x0), y = lo(laneTop(lane));
+  return [x, y, hi(cv.W) - x, hi(laneTop(lane) + LH()) - y];
 }
 function draw(full = true) {
   const { g, W, H } = cv;

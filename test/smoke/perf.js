@@ -4,7 +4,8 @@ const { state } = require('../../src/core/state');
 const C = require('../../src/ui/commands');
 const SC = require('../../src/core/script');
 const timeline = require('../../src/ui/timeline');
-const { log, painted, assert } = require('./kit');
+const { log, painted, assert, dir } = require('./kit');
+const path = require('path');
 const { disk } = require('../../src/core/disk');
 
 const ms = (t) => Math.round(performance.now() - t);
@@ -22,7 +23,7 @@ async function visit(ids) {
   return `goLine ${stats(go)} · timeline paint ${stats(paint)}`;
 }
 
-// SORI_DISK=<a big file>: the host's file reads, whole and in the 4 MB steps files.js opens a project with
+// SORI_DISK=<a big file>: the host's file reads, whole and in the 4 MB steps files.js opens a project with; writes
 async function diskSpeed(f) {
   const size = (await disk().stat(f)).size, STEP = 4 << 20;
   let t = performance.now(); const whole = await disk().readFile(f); const a = ms(t);
@@ -30,12 +31,17 @@ async function diskSpeed(f) {
   for (let at = 0; at < size; at += STEP) got += (await disk().readRange(f, at, STEP)).length;
   const b = ms(t), mbs = (x) => Math.round(size / 1048576 / (x / 1000));
   assert(whole.length === size && got === size, 'read all');
+  const out = path.join(dir, 'disk-speed.bin');
+  t = performance.now(); await disk().writeFile(out, whole); const c = ms(t);
+  t = performance.now(); await disk().writeAtomic(out, whole); const d = ms(t);
+  assert((await disk().stat(out)).size === size, 'wrote all');
+  await disk().rm(out);
   log.push(`disk ${Math.round(size / 1048576)} MB: readFile ${a} ms (${mbs(a)} MB/s), `
-    + `4 MB steps ${b} ms (${mbs(b)} MB/s)`);
+    + `4 MB steps ${b} ms (${mbs(b)} MB/s), writeFile ${c} ms (${mbs(c)} MB/s), writeAtomic ${d} ms (${mbs(d)} MB/s)`);
 }
 
 module.exports = [
-  ['perf: host file reads (SORI_DISK)', async () => {
+  ['perf: host file reads and writes (SORI_DISK)', async () => {
     if (process.env.SORI_DISK) await diskSpeed(process.env.SORI_DISK);
   }],
   ['perf: open, line switches, paint, save', async () => {

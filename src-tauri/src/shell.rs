@@ -89,8 +89,11 @@ impl Shell {
         let Some(win) = app.get_webview_window("main") else {
             return;
         };
-        let _ = win.unminimize();
-        let _ = win.set_focus();
+        if !self.hidden {
+            // a test window never comes forward
+            let _ = win.unminimize();
+            let _ = win.set_focus();
+        }
         if let (Some(f), true) = (f, asked) {
             crate::emit(app, "open-path", vec![f.into()]);
         }
@@ -110,19 +113,27 @@ fn drop_autosave(dir: &Path) {
 pub fn guard_close(win: &WebviewWindow) {
     let app = win.app_handle().clone();
     win.on_window_event(move |e| {
-        let WindowEvent::CloseRequested { api, .. } = e else {
-            return;
-        };
-        let sh = app.state::<Shell>();
-        if sh.crashed.load(Relaxed) || sh.recovering.load(Relaxed) {
-            return;
+        if let WindowEvent::CloseRequested { api, .. } = e {
+            if close_request(&app, false) {
+                api.prevent_close();
+            }
         }
-        if !sh.dirty.load(Relaxed) || sh.smoke.is_some() || sh.closing.load(Relaxed) {
-            return drop_autosave(&sh.data);
-        }
-        api.prevent_close();
-        crate::emit(&app, "ask-close", vec![]);
     });
+}
+
+/// true: the close waits, the page asks. probe: smoke's close-request, the guard as a click on X would run it
+/// (smoke's own closes never ask)
+pub fn close_request(app: &AppHandle, probe: bool) -> bool {
+    let sh = app.state::<Shell>();
+    if sh.crashed.load(Relaxed) || sh.recovering.load(Relaxed) {
+        return false;
+    }
+    if !sh.dirty.load(Relaxed) || (sh.smoke.is_some() && !probe) || sh.closing.load(Relaxed) {
+        drop_autosave(&sh.data);
+        return false;
+    }
+    crate::emit(app, "ask-close", vec![]);
+    true
 }
 
 /// the screen scale a hidden smoke run draws at: 1.5, a fractional scale (Electron's offscreen smoke covers 1);
@@ -161,6 +172,20 @@ pub async fn smoke_invoke(win: &WebviewWindow, ch: &str, a: &[Value]) -> Result<
         ("win", Some("restore")) => win.unminimize(),
         ("resize", _) => win.set_size(outer(win, num(0), num(1))),
         ("cli-run", _) => return Ok(cli_run(a).await),
+        ("close-request", _) => {
+            close_request(win.app_handle(), true);
+            Ok(())
+        }
+        ("second-start", _) => {
+            let argv: Vec<String> = a
+                .first()
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let cwd = a.get(1).and_then(Value::as_str).unwrap_or("");
+            win.state::<Shell>()
+                .second_instance(win.app_handle(), &argv, cwd);
+            Ok(())
+        }
         _ => Ok(()),
     };
     r.map(|_| Value::Null)

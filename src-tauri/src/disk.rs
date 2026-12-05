@@ -1,13 +1,11 @@
 //! The page's files (window.soriHost.disk), with src/core/disk.js nodeDisk's semantics: a missing file is null from
 //! stat, `rm` ignores a missing path, errors carry Node's e.code names (as libuv maps Windows errors). Bytes travel
-//! raw: reads go through WebView2 shared memory (shared.rs), writes take the request body with the path in a header.
+//! raw, through WebView2 shared memory (shared.rs): reads and writes.
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
 use std::time::UNIX_EPOCH;
-use tauri::ipc::{InvokeBody, Request};
 
 #[derive(Serialize, Debug)]
 pub struct DiskError {
@@ -33,7 +31,7 @@ fn code_of(e: &io::Error) -> &'static str {
     }
 }
 
-fn fail<'a>(op: &'a str, p: &'a str) -> impl FnOnce(io::Error) -> DiskError + 'a {
+pub fn fail<'a>(op: &'a str, p: &'a str) -> impl FnOnce(io::Error) -> DiskError + 'a {
     move |e| {
         let code = code_of(&e);
         DiskError {
@@ -65,47 +63,6 @@ pub fn read_bytes(path: &str, range: Option<(u64, usize)>) -> Res<Vec<u8>> {
         Ok(b)
     };
     read().map_err(fail("read", path))
-}
-
-// the path header is percent-encoded UTF-8 (header values are ASCII)
-fn decode(s: &str) -> Option<String> {
-    let (b, mut out, mut i) = (s.as_bytes(), Vec::new(), 0);
-    while i < b.len() {
-        if b[i] == b'%' {
-            out.push(u8::from_str_radix(s.get(i + 1..i + 3)?, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-fn body(req: &Request) -> Res<(String, Vec<u8>)> {
-    let path = req
-        .headers()
-        .get("sori-path")
-        .and_then(|v| v.to_str().ok())
-        .and_then(decode);
-    let path = path.ok_or_else(|| bad("no sori-path header"))?;
-    match req.body() {
-        InvokeBody::Raw(b) => Ok((path, b.clone())),
-        InvokeBody::Json(Value::String(s)) => Ok((path, s.clone().into_bytes())),
-        _ => Err(bad("the data is not bytes")),
-    }
-}
-
-#[tauri::command]
-pub fn disk_write_file(request: Request<'_>) -> Res<()> {
-    let (p, data) = body(&request)?;
-    fs::write(&p, data).map_err(fail("open", &p))
-}
-
-#[tauri::command]
-pub fn disk_write_atomic(request: Request<'_>) -> Res<()> {
-    let (p, data) = body(&request)?;
-    sori_core::safewrite::write_atomic(Path::new(&p), &data).map_err(fail("open", &p))
 }
 
 fn stat(p: &str) -> Res<Value> {
@@ -177,12 +134,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_and_paths() {
-        assert_eq!(
-            decode("C%3A%5C%EB%8C%80%EB%B3%B8.txt").as_deref(),
-            Some("C:\\대본.txt")
-        );
-        assert_eq!(decode("%E"), None);
+    fn codes() {
         let dir = std::env::temp_dir().join(format!("sori-shell-disk-{}", std::process::id()));
         let d = dir.to_string_lossy().into_owned();
         assert_eq!(stat(&format!("{d}\\none")).unwrap(), Value::Null);

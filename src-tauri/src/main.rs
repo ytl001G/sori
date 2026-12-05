@@ -38,7 +38,7 @@ async fn host_invoke(
                 .map_err(|e| msg(e.to_string()))?;
             Value::Null
         }
-        "win" | "resize" | "cli-run" if sh.smoke.is_some() => {
+        "win" | "resize" | "cli-run" | "close-request" | "second-start" if sh.smoke.is_some() => {
             shell::smoke_invoke(&win, &ch, &args).await?
         }
         "capture" if sh.smoke.is_some() => {
@@ -97,9 +97,9 @@ fn main() {
             host_invoke,
             host_send,
             shared::disk_read_shared,
-            disk::disk_write_file,
-            disk::disk_write_atomic,
             disk::disk_op,
+            shared::disk_write_open,
+            shared::disk_write_shared,
         ])
         .setup(move |app| {
             let win = webview::create(app.handle())?;

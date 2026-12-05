@@ -2,7 +2,10 @@
 //! (a custom-protocol stream; release build no faster), a third of Electron's; a shared buffer is one copy on each
 //! side. The page (host.js) takes the buffer on 'sharedbufferreceived' by its id, copies it out and releases it.
 //! Also the smoke run's screenshots (capture): WebView2's CapturePreview straight to a PNG file.
-use crate::disk::{bad, read_bytes, Res};
+use crate::disk::{bad, fail, read_bytes, Res};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::io::Write;
 use tauri::webview::PlatformWebview;
 use tauri::WebviewWindow;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -47,6 +50,94 @@ unsafe fn post(wv: &PlatformWebview, b: &[u8], id: u32) -> windows_core::Result<
     let data = HSTRING::from(format!("{{\"id\":{id}}}"));
     core.PostSharedBufferToScript(&buf, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY, &data)?;
     buf.Close() // the page's mapping keeps the memory until it releases it
+}
+
+// ---- writes: the page fills a buffer made here (the IPC body moved page -> Rust at only 35-64 MB/s) ----
+thread_local! {
+    // buffers the page is filling, by id; made, read and closed on the window's thread
+    static OPEN: RefCell<HashMap<u32, ICoreWebView2SharedBuffer>> = RefCell::new(HashMap::new());
+}
+
+/// on the window's thread, its result awaited
+async fn on_ui<T: Send + 'static>(
+    win: &WebviewWindow,
+    f: impl FnOnce(&PlatformWebview) -> windows_core::Result<T> + Send + 'static,
+) -> Res<T> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    win.with_webview(move |wv| {
+        let _ = tx.send(f(&wv));
+    })
+    .map_err(|e| bad(&e.to_string()))?;
+    match rx.await {
+        Ok(r) => r.map_err(|e| bad(&format!("shared buffer: {e}"))),
+        Err(_) => Err(bad("shared buffer: the window is gone")),
+    }
+}
+
+/// a buffer of `size` bytes for the page to fill, posted as `{ id, write: true }`
+#[tauri::command]
+pub async fn disk_write_open(win: WebviewWindow, size: u64, id: u32) -> Res<()> {
+    on_ui(&win, move |wv| unsafe {
+        let env: ICoreWebView2Environment12 = wv.environment().cast()?;
+        let buf = env.CreateSharedBuffer(size)?;
+        let core: ICoreWebView2_17 = wv.controller().CoreWebView2()?.cast()?;
+        let data = HSTRING::from(format!("{{\"id\":{id},\"write\":true}}"));
+        core.PostSharedBufferToScript(&buf, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_WRITE, &data)?;
+        OPEN.with(|o| o.borrow_mut().insert(id, buf));
+        Ok(())
+    })
+    .await
+}
+
+/// the filled buffer `id` (None: no bytes) to `path`, straight from the shared memory; atomic = temp file + rename
+#[tauri::command]
+pub async fn disk_write_shared(
+    win: WebviewWindow,
+    id: Option<u32>,
+    path: String,
+    atomic: bool,
+) -> Res<()> {
+    // the memory stays mapped while the buffer sits in OPEN: its address goes to the writing thread as a number
+    let at = match id {
+        None => (0usize, 0usize),
+        Some(id) => {
+            on_ui(&win, move |_| unsafe {
+                let found = OPEN.with(|o| o.borrow().get(&id).cloned());
+                let buf = found.ok_or_else(windows_core::Error::empty)?;
+                let mut p = std::ptr::null_mut();
+                buf.Buffer(&mut p)?;
+                let mut n = 0u64;
+                buf.Size(&mut n)?;
+                Ok((p as usize, n as usize))
+            })
+            .await?
+        }
+    };
+    let file = path.clone();
+    let wrote = tauri::async_runtime::spawn_blocking(move || {
+        let data: &[u8] = if at.1 == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(at.0 as *const u8, at.1) }
+        };
+        let p = std::path::Path::new(&file);
+        if atomic {
+            sori_core::safewrite::write_atomic(p, data)
+        } else {
+            std::fs::File::create(p).and_then(|mut f| f.write_all(data))
+        }
+    })
+    .await;
+    if let Some(id) = id {
+        let _ = on_ui(&win, move |_| unsafe {
+            OPEN.with(|o| o.borrow_mut().remove(&id))
+                .map_or(Ok(()), |b| b.Close())
+        })
+        .await;
+    }
+    wrote
+        .map_err(|e| bad(&e.to_string()))?
+        .map_err(fail("open", &path))
 }
 
 /// the page as it is drawn, saved as a PNG at `file` (smoke screenshots, SORI_SHOTS; main.js's capturePage)

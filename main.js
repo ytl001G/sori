@@ -35,14 +35,14 @@ let startFile = SMOKE || CLI_JOB ? null : projectArg(process.argv, process.cwd()
 // until the page asks for 'start-file' (after the recovery question) a new double-click only replaces startFile,
 // so two loads never run at once
 let startAsked = false;
-app.on('second-instance', (_e, argv, cwd) => {
+function secondStart(argv, cwd) {
   const f = projectArg(argv, cwd);
   if (f && !startAsked) startFile = f;
   if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.focus();
+  if (!HIDDEN) { if (win.isMinimized()) win.restore(); win.focus(); } // a test window never comes forward
   if (f && startAsked) win.webContents.send('open-path', f);
-});
+}
+app.on('second-instance', (_e, argv, cwd) => secondStart(argv, cwd));
 ipcMain.handle('start-file', () => { const f = startFile; startFile = null; startAsked = true; return f; });
 
 // autosave files are only for crash recovery: a normal close removes them, and the folder holding their sound
@@ -94,9 +94,10 @@ function createWindow() {
 let closing = false;
 let recovering = false; // the page is asking about / loading the autosave: it must survive any close
 ipcMain.on('recovery', (_e, v) => { recovering = v; });
-function askBeforeClose(e) {
+// probe: smoke's close-request, the guard as a click on X would run it (smoke's own closes never ask)
+function askBeforeClose(e, probe) {
   if (win.webContents.isCrashed() || recovering) return undefined;
-  if (!dirty || SMOKE || closing) return dropAutosave();
+  if (!dirty || (SMOKE && !probe) || closing) return dropAutosave();
   e.preventDefault();
   win.webContents.send('ask-close');
 }
@@ -149,6 +150,8 @@ if (SMOKE) ipcMain.handle('resize', (_e, w, h) => { win.setSize(w, h); });
 // hidden run: already not visible
 if (SMOKE) {
   ipcMain.handle('win', (_e, op) => { if (win.isVisible() && (op === 'minimize' || op === 'restore')) win[op](); });
+  ipcMain.handle('close-request', () => { askBeforeClose({ preventDefault() {} }, true); });
+  ipcMain.handle('second-start', (_e, argv, cwd) => secondStart(argv, cwd));
 }
 ipcMain.on('smoke-done', (_e, ok, log) => { console.log(log); smokeExit(ok ? 0 : 1); });
 
