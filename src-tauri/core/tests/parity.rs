@@ -95,18 +95,18 @@ fn vproj_opened_and_saved_again_is_the_same_file() -> Res {
 #[test]
 fn vproj_reads_the_project_as_saved() -> Res {
     let p = vproj::load(&bytes("project.vproj")?, None)?;
-    assert_eq!((p.sample_rate, p.bpm, p.beats, p.grid.as_str()), (44100, 96.5, 3, "beats"));
+    assert_eq!((p.sample_rate, p.bpm, p.beats, p.grid), (44100, 96.5, 3, vproj::Grid::Beats));
     assert_eq!(
         p.markers.iter().map(|m| (m.frame, m.name.as_str())).collect::<Vec<_>>(),
         [(100, "시작"), (2400, "후렴 \"따옴표\" \\ 줄\n바꿈\t탭\u{1}\u{7f} \u{1F600}")]
     );
-    let [t1, t2] = &p.tracks[..] else { panic!("2 tracks") };
+    let [t1, t2] = &p.tracks[..] else { return Err("project.vproj: not 2 tracks".into()) };
     assert_eq!((t1.name.as_str(), t1.gain, t1.pan, t2.mute), ("보컬1", 0.8, 0.1 + 0.2 - 0.5, true));
     let c = &t1.clips[0];
     assert_eq!((c.fade_in, c.fade_out, c.fade_in_shape.as_deref(), t1.clips[1].gain), (100, 240, Some("smooth"), 1e-7));
     assert!(Arc::ptr_eq(&t1.clips[1].src, &t2.clips[0].src), "a shared source stays shared");
     let s = vproj::load(&bytes("script.vproj")?, None)?.script.ok_or("no script in script.vproj")?;
-    assert_eq!((s.line, s.lines.len(), s.lines[0].star, s.lines[0].state.as_deref()), (1, 3, Some(1), Some("redo")));
+    assert_eq!((s.line, s.lines.len(), s.lines[0].star, s.lines[0].redo), (1, 3, Some(1), true));
     Ok(())
 }
 

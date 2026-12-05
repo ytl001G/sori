@@ -24,22 +24,68 @@ use serde_json::{Map, Value};
 use std::io::Write;
 use verbs::{Verb, PORTED};
 
+/// the error codes the answers carry (docs/cli.md), as the Node CLI writes them: a misspelt code does not compile
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Code {
+    AppNotResponding,
+    BadArg,
+    BadProject,
+    Changed,
+    Exists,
+    Failed,
+    NodeOnly,
+    NothingToDo,
+    NotScript,
+    NoClip,
+    NoFile,
+    NoMarker,
+    NoTrack,
+    ReadFailed,
+    ScriptProject,
+    UnknownCommand,
+    WriteFailed,
+}
+
+impl Code {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Code::AppNotResponding => "APP_NOT_RESPONDING",
+            Code::BadArg => "BAD_ARG",
+            Code::BadProject => "BAD_PROJECT",
+            Code::Changed => "CHANGED",
+            Code::Exists => "EXISTS",
+            Code::Failed => "FAILED",
+            Code::NodeOnly => "NODE_ONLY",
+            Code::NothingToDo => "NOTHING_TO_DO",
+            Code::NotScript => "NOT_SCRIPT",
+            Code::NoClip => "NO_CLIP",
+            Code::NoFile => "NO_FILE",
+            Code::NoMarker => "NO_MARKER",
+            Code::NoTrack => "NO_TRACK",
+            Code::ReadFailed => "READ_FAILED",
+            Code::ScriptProject => "SCRIPT_PROJECT",
+            Code::UnknownCommand => "UNKNOWN_COMMAND",
+            Code::WriteFailed => "WRITE_FAILED",
+        }
+    }
+}
+
 /// an error answer: { ok: false, error, message, usage? }
 #[derive(Debug)]
 pub struct Fail {
-    pub code: &'static str,
+    pub code: Code,
     pub message: String,
     pub usage: Option<String>,
 }
 
 impl Fail {
-    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(code: Code, message: impl Into<String>) -> Self {
         Fail { code, message: message.into(), usage: None }
     }
     fn json(self) -> Value {
         let mut m = Map::new();
         m.insert("ok".into(), false.into());
-        m.insert("error".into(), self.code.into());
+        m.insert("error".into(), self.code.as_str().into());
         m.insert("message".into(), self.message.into());
         if let Some(u) = self.usage {
             m.insert("usage".into(), u.into());
@@ -50,7 +96,7 @@ impl Fail {
 
 fn node_only(what: &str) -> Fail {
     Fail::new(
-        "NODE_ONLY",
+        Code::NodeOnly,
         format!(
             "{what} is not in this sori (it needs audio, the running app or the help text): run the same command with \
              the Node command line, node src/cli/sori.js"
@@ -93,7 +139,7 @@ fn execute(v: &Verb, o: std::collections::HashMap<String, Val>, file: std::path:
         }
         if v.takes && ["line", "take", "to-take"].iter().any(|k| c.o.contains_key(*k)) {
             let message = "--line / --take are for script projects; this project has tracks: use --track";
-            return Err(Fail::new("NOT_SCRIPT", message));
+            return Err(Fail::new(Code::NotScript, message));
         }
         track_names(&mut c)?;
     }
@@ -118,7 +164,7 @@ fn run(argv: &[String]) -> Result<Value, Fail> {
     let Some(name) = verbs::verb_of(argv) else { return Err(verbs::unknown(argv)) };
     let Some(v) = PORTED.iter().find(|v| v.name == name) else { return Err(node_only(&format!("\"{name}\""))) };
     let p = verbs::parse(v, argv.get(name.split(" ").count()..).unwrap_or_default())?;
-    let cwd = std::env::current_dir().map_err(|e| Fail::new("FAILED", e.to_string()))?;
+    let cwd = std::env::current_dir().map_err(|e| Fail::new(Code::Failed, e.to_string()))?;
     let file = resolve(&cwd, p.pos[0]);
     if v.write {
         pipe::check(&file)?;

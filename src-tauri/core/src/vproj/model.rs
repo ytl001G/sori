@@ -22,7 +22,7 @@ pub struct Blob {
 impl Blob {
     pub(crate) fn of_file(data: &Arc<Vec<u8>>, at: usize, len: usize) -> Self {
         // one more handle on the file's bytes (a count), so the blob is a range of them and nothing is copied
-        Blob { data: data.clone(), at, len }
+        Blob { data: Arc::clone(data), at, len }
     }
 }
 impl From<Vec<u8>> for Blob {
@@ -123,6 +123,12 @@ impl fmt::Debug for Source {
 fn src_id<S: Serializer>(s: &Arc<Source>, ser: S) -> Result<S::Ok, S::Error> {
     ser.serialize_str(&s.id)
 }
+fn no(b: &bool) -> bool {
+    !b
+}
+fn redo_state<S: Serializer>(_: &bool, ser: S) -> Result<S::Ok, S::Error> {
+    ser.serialize_str("redo")
+}
 fn star_index<S: Serializer>(s: &Option<usize>, ser: S) -> Result<S::Ok, S::Error> {
     ser.serialize_i64(s.map_or(-1, |i| i as i64))
 }
@@ -161,6 +167,26 @@ pub struct Track {
     pub clips: Vec<Clip>,
 }
 
+/// what the timeline snaps to; the loader reads anything but "beats" as Time, as the JS one does
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Grid {
+    #[default]
+    Time,
+    Beats,
+}
+
+impl Grid {
+    /// the name as the file and the command line write it
+    pub fn named(name: &str) -> Option<Grid> {
+        match name {
+            "time" => Some(Grid::Time),
+            "beats" => Some(Grid::Beats),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Marker {
     pub frame: u64,
@@ -174,8 +200,9 @@ pub struct Line {
     pub num: Value,
     pub text: String,
     pub memo: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    /// marked 다시 녹음 (the file's state: "redo"; the loader drops any other state, as the JS one does)
+    #[serde(rename = "state", skip_serializing_if = "no", serialize_with = "redo_state")]
+    pub redo: bool,
     #[serde(serialize_with = "star_index")]
     pub star: Option<usize>,
     pub takes: Vec<Track>,
@@ -196,8 +223,7 @@ pub struct Project {
     pub master: Option<Value>,
     pub bpm: f64,
     pub beats: u32,
-    /// 'time' | 'beats'
-    pub grid: String,
+    pub grid: Grid,
     pub markers: Vec<Marker>,
     pub tracks: Vec<Track>,
     pub script: Option<Script>,
@@ -212,7 +238,7 @@ impl Default for Project {
             master: None,
             bpm: 120.0,
             beats: 4,
-            grid: "time".into(),
+            grid: Grid::Time,
             markers: vec![],
             tracks: vec![],
             script: None,

@@ -4,7 +4,7 @@ use crate::args::{bad, Val};
 use crate::edit::{clamp_fades, insert_gap, keep_range, remap_frame, ripple_delete, sort_clips, split_at, trim_clip};
 use crate::project::{clip_of, clips, frames, name, need, num, secs, text, track, Ctx};
 use crate::summary::{clip_end, clip_where, project_end};
-use crate::Fail;
+use crate::{Code, Fail};
 use serde_json::{json, Value};
 use sori_core::vproj::{Clip, Marker};
 
@@ -59,7 +59,7 @@ pub fn split(c: &mut Ctx) -> Result<Value, Fail> {
     let under = |cs: &[Clip]| cs.iter().any(|x| x.start < f && clip_end(x) > f);
     let hit: Vec<usize> = targets(c)?.into_iter().filter(|&i| under(&c.p.tracks[i].clips)).collect();
     if hit.is_empty() {
-        return Err(Fail::new("NOTHING_TO_DO", "no clip at that time on the chosen tracks"));
+        return Err(Fail::new(Code::NothingToDo, "no clip at that time on the chosen tracks"));
     }
     for &i in &hit {
         *clips(c, i) = split_at(std::mem::take(clips(c, i)), f);
@@ -159,7 +159,7 @@ pub fn range_insert(c: &mut Ctx) -> Result<Value, Fail> {
 fn marker_at(c: &Ctx, n: f64) -> Result<usize, Fail> {
     let len = c.p.markers.len();
     let message = || format!("marker {} does not exist; the project has {len}", sori_core::js::number(n));
-    (n >= 1.0 && n <= len as f64).then(|| n as usize - 1).ok_or_else(|| Fail::new("NO_MARKER", message()))
+    (n >= 1.0 && n <= len as f64).then(|| n as usize - 1).ok_or_else(|| Fail::new(Code::NoMarker, message()))
 }
 /// the markers sorted by frame again (stable); where marker `at` went, as sori info numbers it
 fn resort(c: &mut Ctx, at: usize) -> Value {
@@ -174,7 +174,7 @@ fn resort(c: &mut Ctx, at: usize) -> Value {
 pub fn marker_add(c: &mut Ctx) -> Result<Value, Fail> {
     let f = frames(c, need(c, "at")?);
     if c.p.markers.iter().any(|m| m.frame == f) {
-        return Err(Fail::new("EXISTS", "there is already a marker at that time"));
+        return Err(Fail::new(Code::Exists, "there is already a marker at that time"));
     }
     let mut n = c.p.markers.len() + 1;
     while c.p.markers.iter().any(|m| m.name == format!("마커 {n}")) {

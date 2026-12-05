@@ -5,6 +5,12 @@ members = ["core", "cli", "wasm"]
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+# a shared handle is written Arc::clone(&x): a .clone() left in the code is then always a real copy, to be justified
+clone_on_ref_ptr = "deny"
 
 [package]
 name = "sori-app"

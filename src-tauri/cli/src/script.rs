@@ -41,10 +41,10 @@ pub fn line_name(l: &Line) -> String {
     }
 }
 pub fn star_take(l: &Line) -> Option<&Track> {
-    l.star.map(|i| &l.takes[i]).filter(|t| !t.clips.is_empty())
+    l.star.and_then(|i| l.takes.get(i)).filter(|t| !t.clips.is_empty())
 }
 pub fn is_done(l: &Line) -> bool {
-    star_take(l).is_some() && l.state.as_deref() != Some("redo")
+    star_take(l).is_some() && !l.redo
 }
 
 /// one character's numbers: those used, how far a used run reaches, the last integer

@@ -4,9 +4,10 @@ use crate::args::bad;
 use crate::fx::{clamp_fx, preset_value};
 use crate::project::{flag, make_track, name, need, num, text, track, Ctx};
 use crate::summary::{describe, describe_script, master_info, track_info};
-use crate::Fail;
+use crate::{Code, Fail};
 use serde_json::{json, Value};
 use sori_core::js;
+use sori_core::vproj::Grid;
 
 pub fn info(c: &mut Ctx) -> Result<Value, Fail> {
     Ok(describe(&c.p))
@@ -24,7 +25,7 @@ pub fn script_info(c: &mut Ctx) -> Result<Value, Fail> {
 
 pub fn new(c: &mut Ctx) -> Result<Value, Fail> {
     if c.file.exists() {
-        return Err(Fail::new("EXISTS", format!("{} already exists", c.file.display())));
+        return Err(Fail::new(Code::Exists, format!("{} already exists", c.file.display())));
     }
     c.p.sample_rate = text(c, "rate").and_then(|r| r.parse().ok()).unwrap_or(48000);
     Ok(json!({ "project": c.file.display().to_string(), "sampleRate": c.p.sample_rate }))
@@ -150,7 +151,7 @@ pub fn tempo(c: &mut Ctx) -> Result<Value, Fail> {
         c.p.beats = b.clamp(1.0, 12.0) as u32;
     }
     if let Some(g) = grid {
-        c.p.grid = g;
+        c.p.grid = Grid::named(&g).ok_or_else(|| bad("--grid is time or beats"))?;
     }
     Ok(json!({ "bpm": c.p.bpm, "beats": c.p.beats, "grid": c.p.grid }))
 }

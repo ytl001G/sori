@@ -1,7 +1,7 @@
 //! Command-line flags against a typed spec (src/core/args.js parse/conv): the same values, the same error messages.
 //! A trust boundary: every value from the command line is checked here.
 use crate::jsx::{digits, js_number, js_trim, near};
-use crate::Fail;
+use crate::{Code, Fail};
 use std::collections::HashMap;
 
 /// a flag's type, as in args.js (those the ported verbs use): str, num, sec (0..24 h or m:ss), int, idx (from 1),
@@ -39,7 +39,7 @@ pub enum Val {
 }
 
 pub fn bad(message: impl Into<String>) -> Fail {
-    Fail::new("BAD_ARG", message)
+    Fail::new(Code::BadArg, message)
 }
 
 fn idx(k: &str, v: &str) -> Result<f64, Fail> {
@@ -193,7 +193,7 @@ pub fn track_no(names: &[&str], r: &TrackRef, k: &str) -> Result<f64, Fail> {
     let shown = if shown.is_empty() { "none".into() } else { shown };
     let more = if names.len() > 20 { ", …" } else { "" };
     let message = format!("no track named \"{name}\"{close} (tracks: {shown}{more})");
-    Err(Fail::new("NO_TRACK", message))
+    Err(Fail::new(Code::NoTrack, message))
 }
 
 #[cfg(test)]

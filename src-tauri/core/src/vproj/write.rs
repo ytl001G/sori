@@ -1,5 +1,5 @@
 //! Saving a .vproj (fileio.js saveProject / saveThin): the same JSON text and blob layout as the JS app.
-use super::model::{Marker, Packed, Project, Script, Source, Track};
+use super::model::{Grid, Marker, Packed, Project, Script, Source, Track};
 use super::sources::{MAGIC, VERSION};
 use crate::js;
 use serde::Serialize;
@@ -29,7 +29,7 @@ struct Head<'a> {
     master: Option<&'a Value>,
     bpm: f64,
     beats: u32,
-    grid: &'a str,
+    grid: Grid,
     markers: &'a [Marker],
     tracks: &'a [Track],
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,7 +61,7 @@ fn write_to(p: &Project, pool: bool, sources: Vec<SourceOut>, blobs: &[&Packed],
         master: p.master.as_ref(),
         bpm: p.bpm,
         beats: p.beats,
-        grid: &p.grid,
+        grid: p.grid,
         markers: &p.markers,
         tracks: if p.script.is_some() { &[] } else { &p.tracks },
         script: p.script.as_ref(),

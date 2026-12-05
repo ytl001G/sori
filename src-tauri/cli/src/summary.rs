@@ -115,7 +115,7 @@ pub fn describe_script(p: &Project) -> Value {
     let line = |l: &sori_core::vproj::Line| {
         let star = star_take(l).map(|t| t.name.as_str()).filter(|n| !n.is_empty());
         json!({ "name": line_name(l), "char": l.char, "num": l.num, "text": l.text, "memo": l.memo,
-            "state": l.state, "done": is_done(l), "star": star,
+            "state": l.redo.then_some("redo"), "done": is_done(l), "star": star,
             "takes": l.takes.iter().enumerate().map(|x| take(l, x)).collect::<Vec<_>>() })
     };
     json!({

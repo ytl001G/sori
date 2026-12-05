@@ -1,7 +1,7 @@
 //! A file command must not race the app (src/cli/sori.js openInApp): a project open there would be overwritten by
 //! its next save. Asks the running Sori over its local pipe (src/cli/pipe.js) which file it has open; the Node CLI
 //! runs the command in the app then, this one refuses and names the Node CLI.
-use crate::Fail;
+use crate::{Code, Fail};
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -65,7 +65,7 @@ pub fn check(file: &Path) -> Result<(), Fail> {
         Ok(Some(v)) => v,
         Err(why) => {
             let message = format!("Sori is running but did not answer ({why}); it may be showing a dialog. Try again");
-            return Err(Fail::new("APP_NOT_RESPONDING", message));
+            return Err(Fail::new(Code::AppNotResponding, message));
         }
     };
     let norm = |s: &str| {
@@ -85,5 +85,5 @@ pub fn check(file: &Path) -> Result<(), Fail> {
          the app as one undo step",
         file.display()
     );
-    Err(Fail::new("NODE_ONLY", message))
+    Err(Fail::new(Code::NodeOnly, message))
 }

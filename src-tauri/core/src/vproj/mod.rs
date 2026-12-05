@@ -7,7 +7,7 @@ mod read;
 mod sources;
 mod write;
 
-pub use model::{Blob, Clip, Line, Marker, Packed, Project, Script, Source, Track};
+pub use model::{Blob, Clip, Grid, Line, Marker, Packed, Project, Script, Source, Track};
 pub use read::{load, load_owned};
 pub use sources::Pool;
 pub use write::{save_project, save_thin, write_project};

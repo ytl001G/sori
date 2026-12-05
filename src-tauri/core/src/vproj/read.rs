@@ -2,10 +2,11 @@
 //! files from disk). Not ported: effect / master clamping (fxparams.js) and the script text clean-up (unescape,
 //! trim, cut to length, renumbering): those values are kept as written and the JS app applies them when it loads
 //! a file this crate saved, so it opens to the same project.
-use super::model::{Clip, Line, Marker, Project, Script, Track};
+use super::model::{Clip, Grid, Line, Marker, Project, Script, Track};
 use super::sources::{fail, read_head, read_sources, Pool, Sources, DAMAGED_FILE};
 use crate::{js, Result};
 use serde_json::Value;
+use std::sync::Arc;
 
 fn read_clip(src: &Sources, c: &Value) -> Result<Clip> {
     let bad = || fail("클립 정보가 손상됐어요");
@@ -29,7 +30,7 @@ fn read_clip(src: &Sources, c: &Value) -> Result<Clip> {
         start: start as u64,
         offset: offset as u64,
         length,
-        src: s.clone(), // the clip shares the source: one more handle (a count), no samples copied
+        src: Arc::clone(s), // the clip shares the source: one more handle (a count), no samples copied
         gain: js::num(c.get("gain"), 0.0, 4.0, 1.0),
         fade_in,
         fade_out: fade("fadeOut").min(length - fade_in),
@@ -85,7 +86,7 @@ fn read_line(src: &Sources, l: &mut Value) -> Result<Line> {
         num: l.get_mut("num").map_or(Value::Null, Value::take),
         text: js::string(l.get("text"), ""),
         memo: js::string(l.get("memo"), ""),
-        state: (l.get("state").and_then(Value::as_str) == Some("redo")).then(|| "redo".into()),
+        redo: l.get("state").and_then(Value::as_str) == Some("redo"),
         star: star.map(|i| i as usize),
         takes,
     })
@@ -145,7 +146,7 @@ pub fn load_owned(bytes: Vec<u8>, pool: Option<Pool>) -> Result<Project> {
         master: m.get_mut("master").map(Value::take),
         bpm: js::num(m.get("bpm"), 20.0, 300.0, 120.0),
         beats: beats.unwrap_or(4) as u32,
-        grid: if m.get("grid").and_then(Value::as_str) == Some("beats") { "beats" } else { "time" }.into(),
+        grid: m.get("grid").and_then(Value::as_str).and_then(Grid::named).unwrap_or_default(),
         markers: read_markers(m.get("markers")),
         damaged: damaged_labels(&tracks, script.as_ref(), &src),
         tracks: if script.is_some() { vec![] } else { tracks },

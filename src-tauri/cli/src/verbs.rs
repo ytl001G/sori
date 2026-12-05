@@ -3,7 +3,7 @@
 use crate::args::{bad, parse as parse_flags, Parsed, Ty};
 use crate::jsx::near;
 use crate::project::{Ctx, Kind};
-use crate::{clips, tracks, Fail};
+use crate::{clips, tracks, Code, Fail};
 use serde_json::Value;
 
 /// every file command of the Node CLI, in its order
@@ -255,7 +255,7 @@ pub fn verb_of(argv: &[String]) -> Option<&'static str> {
 pub fn unknown(argv: &[String]) -> Fail {
     let hint = guess(argv).map_or(String::new(), |g| format!("; did you mean \"{g}\"?"));
     let said = argv[..argv.len().min(2)].join(" ");
-    Fail::new("UNKNOWN_COMMAND", format!("unknown command \"{said}\"{hint} Run sori --help (or sori help COMMAND)"))
+    Fail::new(Code::UnknownCommand, format!("unknown command \"{said}\"{hint} Run sori --help (or sori help COMMAND)"))
 }
 
 /// argv (after the verb name) -> the flags, or a BAD_ARG error with the verb's usage

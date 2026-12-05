@@ -27,79 +27,6 @@ fn hypot(x: f64, y: f64) -> f64 {
     (n * n + 1.0).sqrt() * max
 }
 
-#[cfg(test)]
-mod tests {
-    // V8's own steps, to hold the short form to
-    fn v8(x: f64, y: f64) -> f64 {
-        let (a, b) = (x.abs(), y.abs());
-        let mut max = 0.0;
-        for v in [a, b] {
-            if v > max {
-                max = v;
-            }
-        }
-        if max == f64::INFINITY {
-            return max;
-        }
-        if a.is_nan() || b.is_nan() {
-            return f64::NAN;
-        }
-        if max == 0.0 {
-            return 0.0;
-        }
-        let (mut sum, mut comp) = (0.0f64, 0.0f64);
-        for v in [a, b] {
-            let n = v / max;
-            let add = n * n - comp;
-            let next = sum + add;
-            comp = (next - sum) - add;
-            sum = next;
-        }
-        sum.sqrt() * max
-    }
-
-    #[test]
-    fn hypot_is_v8s() {
-        let mut seed = 0x9e3779b97f4a7c15u64;
-        let mut next = || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed
-        };
-        let specials = [
-            0.0,
-            -0.0,
-            1.0,
-            f64::INFINITY,
-            f64::NAN,
-            f64::MIN_POSITIVE,
-            5e-324,
-            f64::MAX,
-        ];
-        let mut pairs: Vec<(f64, f64)> = specials
-            .iter()
-            .flat_map(|a| specials.map(|b| (*a, b)))
-            .collect();
-        for i in 0..2_000_000 {
-            // every bit pattern (subnormals, huge, NaN), then pairs of like size
-            let (a, b) = (f64::from_bits(next()), f64::from_bits(next()));
-            pairs.push(if i % 2 == 0 {
-                (a, b)
-            } else {
-                (a, a * (next() % 1000) as f64 / 500.0)
-            });
-        }
-        for (a, b) in pairs {
-            let (got, want) = (super::hypot(a, b), v8(a, b));
-            assert!(
-                got.to_bits() == want.to_bits() || got.is_nan() && want.is_nan(),
-                "{a:e} {b:e}"
-            );
-        }
-    }
-}
-
 struct Stft {
     fft: Fft,
     hann: Vec<f32>,
@@ -273,4 +200,77 @@ pub unsafe extern "C" fn nr_profile(
         frames += 1;
     }
     frames
+}
+
+#[cfg(test)]
+mod tests {
+    // V8's own steps, to hold the short form to
+    fn v8(x: f64, y: f64) -> f64 {
+        let (a, b) = (x.abs(), y.abs());
+        let mut max = 0.0;
+        for v in [a, b] {
+            if v > max {
+                max = v;
+            }
+        }
+        if max == f64::INFINITY {
+            return max;
+        }
+        if a.is_nan() || b.is_nan() {
+            return f64::NAN;
+        }
+        if max == 0.0 {
+            return 0.0;
+        }
+        let (mut sum, mut comp) = (0.0f64, 0.0f64);
+        for v in [a, b] {
+            let n = v / max;
+            let add = n * n - comp;
+            let next = sum + add;
+            comp = (next - sum) - add;
+            sum = next;
+        }
+        sum.sqrt() * max
+    }
+
+    #[test]
+    fn hypot_is_v8s() {
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let specials = [
+            0.0,
+            -0.0,
+            1.0,
+            f64::INFINITY,
+            f64::NAN,
+            f64::MIN_POSITIVE,
+            5e-324,
+            f64::MAX,
+        ];
+        let mut pairs: Vec<(f64, f64)> = specials
+            .iter()
+            .flat_map(|a| specials.map(|b| (*a, b)))
+            .collect();
+        for i in 0..2_000_000 {
+            // every bit pattern (subnormals, huge, NaN), then pairs of like size
+            let (a, b) = (f64::from_bits(next()), f64::from_bits(next()));
+            pairs.push(if i % 2 == 0 {
+                (a, b)
+            } else {
+                (a, a * (next() % 1000) as f64 / 500.0)
+            });
+        }
+        for (a, b) in pairs {
+            let (got, want) = (super::hypot(a, b), v8(a, b));
+            assert!(
+                got.to_bits() == want.to_bits() || got.is_nan() && want.is_nan(),
+                "{a:e} {b:e}"
+            );
+        }
+    }
 }

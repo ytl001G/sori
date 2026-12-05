@@ -2,7 +2,7 @@
 //! clamped, track colors, script texts), save it atomically unless the file changed since it was read.
 use crate::args::Val;
 use crate::fx::{clamp_chain, clamp_master, TRACK_KINDS};
-use crate::Fail;
+use crate::{Code, Fail};
 use sori_core::js;
 use sori_core::vproj::{self, Clip, Project, Track};
 use std::collections::HashMap;
@@ -56,9 +56,9 @@ pub fn kind(p: &Project, want: Kind, where_: &Path, use_: Option<&str>) -> Resul
     let w = where_.display();
     if p.script.is_some() {
         let instead = use_.map_or("the \"script ...\" commands".to_owned(), |u| format!("\"sori {u}\""));
-        return Err(Fail::new("SCRIPT_PROJECT", format!("{w} is a script project (대본 녹음 모드): use {instead}")));
+        return Err(Fail::new(Code::ScriptProject, format!("{w} is a script project (대본 녹음 모드): use {instead}")));
     }
-    Err(Fail::new("NOT_SCRIPT", format!("{w} is not a script project; make one with \"sori script import\"")))
+    Err(Fail::new(Code::NotScript, format!("{w} is not a script project; make one with \"sori script import\"")))
 }
 
 /// the tracks as the app's loadProjectFile leaves them: effects clamped, a color for each that has none (each
@@ -82,9 +82,9 @@ pub fn load(file: &Path) -> Result<(Project, usize, Stamp), Fail> {
     let bytes = std::fs::read(file).map_err(|e| {
         let none = e.kind() == std::io::ErrorKind::NotFound;
         let why = if none { "does not exist".into() } else { e.to_string() };
-        Fail::new(if none { "NO_FILE" } else { "READ_FAILED" }, format!("{}: {why}", file.display()))
+        Fail::new(if none { Code::NoFile } else { Code::ReadFailed }, format!("{}: {why}", file.display()))
     })?;
-    let mut p = vproj::load_owned(bytes, None).map_err(|e| Fail::new("BAD_PROJECT", e.to_string()))?;
+    let mut p = vproj::load_owned(bytes, None).map_err(|e| Fail::new(Code::BadProject, e.to_string()))?;
     let made = normalize(&mut p);
     Ok((p, made, stamp))
 }
@@ -94,9 +94,9 @@ pub fn save(c: &Ctx) -> Result<(), Fail> {
     if c.stamp.is_some_and(|s| stamp_of(&c.file) != s) {
         let message =
             format!("{} changed on disk while the command ran; nothing was saved. Run it again", c.file.display());
-        return Err(Fail::new("CHANGED", message));
+        return Err(Fail::new(Code::Changed, message));
     }
-    vproj::save(&c.file, &c.p).map_err(|e| Fail::new("WRITE_FAILED", format!("{}: {e}", c.file.display())))
+    vproj::save(&c.file, &c.p).map_err(|e| Fail::new(Code::WriteFailed, format!("{}: {e}", c.file.display())))
 }
 
 /// a new, empty project (state.js newProjectData)
@@ -159,13 +159,13 @@ fn at(n: f64, len: usize) -> Option<usize> {
 pub fn track(c: &Ctx, n: f64) -> Result<usize, Fail> {
     let len = c.p.tracks.len();
     at(n, len).ok_or_else(|| {
-        Fail::new("NO_TRACK", format!("track {} does not exist; the project has {len} track(s)", js::number(n)))
+        Fail::new(Code::NoTrack, format!("track {} does not exist; the project has {len} track(s)", js::number(n)))
     })
 }
 pub fn clip_of(c: &Ctx, ti: usize, n: f64, k: f64) -> Result<usize, Fail> {
     let len = c.p.tracks[ti].clips.len();
     let message = || format!("track {} has no clip {}; it has {len}", js::number(n), js::number(k));
-    at(k, len).ok_or_else(|| Fail::new("NO_CLIP", message()))
+    at(k, len).ok_or_else(|| Fail::new(Code::NoClip, message()))
 }
 pub fn clips(c: &mut Ctx, ti: usize) -> &mut Vec<Clip> {
     &mut c.p.tracks[ti].clips
@@ -200,7 +200,7 @@ mod tests {
         std::io::Write::write_all(&mut other, b"x")?;
         drop(other);
         let before = std::fs::read(&file)?;
-        assert!(save(&c).is_err_and(|e| e.code == "CHANGED"));
+        assert!(save(&c).is_err_and(|e| e.code == Code::Changed));
         assert!(std::fs::read(&file)? == before, "the changed file was written");
         std::fs::copy(&fixture, &file)?;
         save(&ctx()?).map_err(|e| e.message)?;

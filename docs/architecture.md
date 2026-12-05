@@ -392,8 +392,12 @@ Every value is validated on load (`validate`); bad values fall back to defaults.
 No `unwrap()` / `expect()`, no `unsafe`, no `.clone()`. A panic loses unsaved work (the shell) or stops the worker
 (WebAssembly); `unsafe` turns off the checks that keep sound data from being silently overwritten; a clone of
 sound can cost a gigabyte. So errors go up with `?` or a `match`, and data is borrowed or moved. Tests return a
-`Result` too. Clippy denies `unwrap_used` and `expect_used` in the whole workspace; sori-core and sori-cli have
-`#![forbid(unsafe_code)]`. What stays has a comment at the site saying why. These are the only kinds:
+`Result` too. Clippy denies `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro` in the whole
+workspace, and `clone_on_ref_ptr`: a shared handle is written `Arc::clone(&x)`, so a `.clone()` that remains is always a
+real copy. sori-core and sori-cli have `#![forbid(unsafe_code)]`. A fixed set of values is an enum, so a misspelt one
+does not compile: the CLI's error codes (`Code`), the grid (`Grid`), a line marked 다시 녹음 (`redo`). Frames (`u64`)
+and seconds (`f64`) are already different types. What stays has a comment at the site saying why. These are the only
+kinds:
 
 | Kind | Where | Why it stays |
 |---|---|---|

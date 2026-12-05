@@ -135,7 +135,7 @@ mod tests {
 
     /// gains are saved and printed at full precision, and dB rounded from Math.log10: both must give Node's bits
     #[test]
-    fn gains_and_db_match_node() -> serde_json::Result<()> {
+    fn gains_and_db_match_node() -> Result<(), Box<dyn std::error::Error>> {
         let js = "const r=[];for(let i=-6050;i<=1250;i++){const v=i/100,g=10**(v/20);\
             r.push([v,g,Math.round(20*Math.log10(g)*1e4)/1e4]);}console.log(JSON.stringify(r))";
         let Ok(o) = std::process::Command::new("node").args(["-e", js]).output() else {
@@ -145,7 +145,9 @@ mod tests {
         let rows: Vec<Value> = serde_json::from_slice(&o.stdout)?;
         assert_eq!(rows.len(), 7301);
         for r in rows {
-            let (Some(v), Some(g)) = (r[0].as_f64(), r[1].as_f64()) else { panic!("not numbers: {r}") };
+            let (Some(v), Some(g)) = (r[0].as_f64(), r[1].as_f64()) else {
+                return Err(format!("not numbers: {r}").into());
+            };
             assert_eq!(gain(v).to_bits(), g.to_bits(), "10 ** ({v} / 20)");
             assert_eq!(crate::summary::db(g).as_f64(), r[2].as_f64(), "dB of {g}");
         }
