@@ -256,7 +256,7 @@ Effect names as spec.md §5. Messages short, polite-informal (…했어요). Err
 In a script project a track is a 테이크 everywhere it is named: the ✕ button (테이크 삭제), undo steps (테이크 삭제,
 테이크 옮기기); `unit()` in `src/core/script.js` picks the word.
 
-## Checklist (UI UX Pro Max pre-delivery, desktop subset) — tick per UI change, both themes
+## Checklist (UI UX Pro Max pre-delivery, desktop subset) — what a UI should meet
 - [ ] Text contrast ≥4.5:1 (primary, muted, subtle) in dark and light; borders/states visible in both
 - [ ] Focus ring visible on every control (2px `--primary`), tab order = visual order
 - [ ] Icon-only buttons have `aria-label`; toggles have `aria-pressed`; decorative icons `aria-hidden`
