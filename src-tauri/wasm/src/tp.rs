@@ -37,29 +37,33 @@ impl SlideMin {
     }
 }
 
-/// the three in-between points after each of four frames (their 2 H samples start at p[at]): every sum adds its
-/// terms in the filter's order, and the twelve sums run side by side (one alone waits on its own last addition)
-fn points(p: &[f32], at: [usize; 4], taps: &[f64]) -> [[f64; 3]; 4] {
+const RUN: usize = 256; // frames filtered together
+
+/// the three in-between points after each frame of a run of `len` frames from `first` (frame i's 2 H samples start
+/// at p[i]), raised into out. Tap by tap over the whole run, so the inner loop is a plain vector one; every sum still
+/// adds its terms in the filter's order
+fn raise(p: &[f32], first: usize, len: usize, taps: &[f64], out: &mut [f32]) {
     let (r1, rest) = taps.split_at(2 * H);
     let (r2, r3) = rest.split_at(2 * H);
-    let w: [&[f32]; 4] = at.map(|i| &p[i..i + 2 * H]);
-    let mut acc = [[0f64; 3]; 4];
-    for k in 0..2 * H {
-        for s in 0..4 {
-            let v = w[s][k] as f64;
-            acc[s][0] += v * r1[k];
-            acc[s][1] += v * r2[k];
-            acc[s][2] += v * r3[k];
+    let mut acc = [[0f64; RUN]; 3];
+    let [a1, a2, a3] = &mut acc;
+    for (k, ((t1, t2), t3)) in r1.iter().zip(r2).zip(r3).enumerate() {
+        let x = p.get(first + k..first + k + len).unwrap_or(&[]);
+        for (((v, s1), s2), s3) in x
+            .iter()
+            .zip(a1.iter_mut())
+            .zip(a2.iter_mut())
+            .zip(a3.iter_mut())
+        {
+            let v = *v as f64;
+            *s1 += v * t1;
+            *s2 += v * t2;
+            *s3 += v * t3;
         }
     }
-    acc
-}
-
-fn raise(p: &[f32], todo: &[usize], taps: &[f64], out: &mut [f32]) {
-    let mut at = [todo[0]; 4];
-    at[..todo.len()].copy_from_slice(todo);
-    for (i, [a, b, c]) in todo.iter().zip(points(p, at, taps)) {
-        out[*i] = max(max(max(out[*i] as f64, a.abs()), b.abs()), c.abs()) as f32;
+    let o = out.get_mut(first..first + len).unwrap_or(&mut []);
+    for (((o, a), b), c) in o.iter_mut().zip(a1.iter()).zip(a2.iter()).zip(a3.iter()) {
+        *o = max(max(max(*o as f64, a.abs()), b.abs()), c.abs()) as f32;
     }
 }
 
@@ -82,28 +86,39 @@ pub unsafe extern "C" fn tp_peaks(
         slice(taps, 6 * H),
         slice_mut(out, m),
     );
-    let mut near = SlideMin::new(2 * H);
-    let (mut todo, mut n) = ([0usize; 4], 0);
+    // how many of the last 2 H samples could carry a point past the floor (|p| * reach > floor, NaN included); with
+    // none the frame is quiet. The same test as the largest |p| against the floor, as rounding keeps the order
+    let loud = |v: &f32| {
+        let x = v.abs() as f64 * reach;
+        u32::from(x > floor || x.is_nan())
+    };
+    let mut near = 0;
+    let (mut first, mut len) = (0, 0); // the run of loud frames waiting for the filter
     for j in 0..p.len() {
-        let lo = near.push(-p[j].abs()); // -max |p| over the 2 H samples a point is read from
+        near += loud(&p[j]);
+        if j >= 2 * H {
+            near -= loud(&p[j - 2 * H]);
+        }
         if j + 1 < 2 * H {
             continue;
         }
         let i = j + 1 - 2 * H;
         out[i] = max(out[i] as f64, p[i + H - 1].abs() as f64) as f32;
-        let quiet = -(lo as f64) * reach <= floor; // no point near can pass the floor: the sample stands
-        if quiet {
+        if near == 0 {
+            // no point near can pass the floor: the sample stands
             continue;
         }
-        todo[n] = i;
-        n += 1;
-        if n == 4 {
-            raise(p, &todo, taps, out);
-            n = 0;
+        if len == RUN || (len > 0 && first + len != i) {
+            raise(p, first, len, taps, out);
+            len = 0;
         }
+        if len == 0 {
+            first = i;
+        }
+        len += 1;
     }
-    if n > 0 {
-        raise(p, &todo[..n], taps, out);
+    if len > 0 {
+        raise(p, first, len, taps, out);
     }
 }
 

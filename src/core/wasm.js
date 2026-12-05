@@ -36,11 +36,4 @@ function withMem(arrays, f) {
   try { return f(...ps); } finally { ps.forEach((p, i) => m.free(p, arrays[i].byteLength)); }
 }
 
-// the trig table of an n-point FFT as fft.js builds it (cos, -sin of pi i / n): the Rust port of its transforms
-// (src-tauri/wasm/src/fft.rs) takes it from here, so the values are the engine's Math.cos / Math.sin
-const fftTable = (n) => Float64Array.from({ length: 2 * n }, (_, i) => {
-  const a = Math.PI * (i & ~1) / n;
-  return i & 1 ? -Math.sin(a) : Math.cos(a);
-});
-
-module.exports = { get, load, alloc, withMem, fftTable };
+module.exports = { get, load, alloc, withMem };

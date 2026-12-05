@@ -1,10 +1,12 @@
 // App speed on a real-sized project (only with SORI_PERF=<a copy of a .vproj>; the copy is opened and saved): open,
 // line switches (cold: first visit, warm: again), the timeline paint, save. Numbers go to the smoke log.
-const { state } = require('../../src/core/state');
+const { state, changed, makeTrack } = require('../../src/core/state');
+const E = require('../../src/core/edit');
+const SHA = require('../../src/core/sha1');
 const C = require('../../src/ui/commands');
 const SC = require('../../src/core/script');
 const timeline = require('../../src/ui/timeline');
-const { log, painted, assert, dir } = require('./kit');
+const { log, painted, assert, dir, sr, T, sel } = require('./kit');
 const path = require('path');
 const { disk } = require('../../src/core/disk');
 
@@ -40,7 +42,36 @@ async function diskSpeed(f) {
     + `4 MB steps ${b} ms (${mbs(b)} MB/s), writeFile ${c} ms (${mbs(c)} MB/s), writeAtomic ${d} ms (${mbs(d)} MB/s)`);
 }
 
+// SORI_FX60=<minutes>: 한 번에 깔끔하게 on a made-up stereo take that long (the same samples in every shell: a fixed
+// generator, not Math.random): time, heap, and the sha1 of the result, to compare the shells' bits and memory
+function longTake(min) {
+  const n = Math.round(min * 60 * sr), ch = [new Float32Array(n), new Float32Array(n)];
+  let s = 12345;
+  for (let i = 0; i < n; i++) {
+    s = (s * 1103515245 + 12345) >>> 0;
+    const talk = Math.sin(i / 9000) > 0 ? 0.3 * Math.sin(2 * Math.PI * 220 * i / sr) : 0; // speech-like bursts
+    ch[0][i] = (s / 4294967296 - 0.5) * 0.004 + talk;
+    ch[1][i] = ch[0][i] * 0.8;
+  }
+  return ch;
+}
+async function fxLong(min) {
+  const lane = makeTrack({ name: '긴 테이크', clips: [E.makeClip(E.makeSource(longTake(min)), 0, '말')] });
+  state.project.tracks = [lane]; state.sel.activeTrackId = lane.id;
+  changed(); sel(0, min * 60, [lane]);
+  const t = performance.now();
+  await C.run('voiceClean');
+  const took = ms(t), h = SHA.create();
+  for (const c of T()[0].clips) { // the part of each source the clip plays
+    for (const x of c.src.ch) h.update(new Uint8Array(x.buffer, x.byteOffset + c.offset * 4, c.length * 4));
+  }
+  log.push(`fx ${min} min stereo, 한 번에 깔끔하게: ${took} ms, ${mb()}, ${T()[0].clips.length} clips, sha1 ${h.digest()}`);
+}
+
 module.exports = [
+  ['perf: 한 번에 깔끔하게 on a long take (SORI_FX60)', async () => {
+    if (process.env.SORI_FX60) await fxLong(Number(process.env.SORI_FX60));
+  }],
   ['perf: host file reads and writes (SORI_DISK)', async () => {
     if (process.env.SORI_DISK) await diskSpeed(process.env.SORI_DISK);
   }],

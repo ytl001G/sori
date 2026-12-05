@@ -14,8 +14,8 @@
 //! back (Box::from_raw) are unsafe; no safe form exists across this boundary without bindgen, which copies every
 //! step. Each export does this once at its top, under its `# Safety` (what wasm.js promises); the loops are safe.
 mod bq;
+mod cp;
 mod de;
-mod fft;
 mod nr;
 mod rv;
 mod sp;

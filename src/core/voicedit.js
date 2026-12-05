@@ -16,7 +16,7 @@ async function runSteps(ch, sr, rows, skipped, at) {
   let out = ch;
   for (const k of ORDER.filter((x) => isOn(rows, x))) {
     await at(V.LABELS[k]);
-    const y = V.STEPS[k](out, sr, rows[k]);
+    const y = await V.STEPS[k](out, sr, rows[k]);
     if (y) out = y; else skipped.add(k);
   }
   return out === ch ? null : out;

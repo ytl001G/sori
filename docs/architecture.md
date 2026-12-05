@@ -26,7 +26,7 @@
 | `acorn` (dev) | parses JS for the size-limit check (`test/standards.js`): function lengths need real parsing (regex counting breaks on strings, regexes and template literals); no dependencies of its own |
 | `@breezystack/lamejs` | MP3 encoding (Chromium cannot encode MP3). Required by file path `dist/lamejs.js` (ESM via require(esm)); the CJS entry exports nothing and "exports" blocks the subpath |
 | `soundtouchjs` | tempo change without pitch change and vice versa (WSOLA + rate transposer) |
-| fft.js's transforms, ported to Rust (`src-tauri/wasm/src/fft.rs`; not an npm dependency any more) | FFT for noise reduction and the spectrogram view: a step-for-step port, so both give the bits the library gave; its MIT text stays in `licenses/` |
+| `realfft` + `rustfft` in `src-tauri/wasm` (shipped, as WebAssembly) | FFT for noise reduction and the spectrogram view: real-input transforms (half the work of the complex ones the old fft.js port did) with rustfft's WebAssembly SIMD code (feature `wasm_simd`; `src-tauri/.cargo/config.toml` turns on `simd128` for the wasm32 target, which every engine Sori runs on has had since 2021). Noise reduction 2.7x faster than the fft.js port, the result at most 3e-8 from it (-150 dB). Their own crates (num-complex, num-traits, num-integer, primal-check, strength_reduce, transpose) come along; all MIT (or MIT/Apache-2.0, used under MIT), texts in `licenses/` |
 | `read-excel-file` | reads the first sheet of an .xlsx script (대본 녹음 모드, app and `sori script`, via core/scriptfile.js) as rows; MIT, small (fflate + saxen). `readSheet()` from `read-excel-file/node`. The npm `xlsx` package was skipped: its npm release has open advisories (prototype pollution, ReDoS) |
 | `@phosphor-icons/core` | icon SVGs (UI UX Pro Max icon pick), inlined at startup |
 | `pretendard` | bundled UI font (Inter-based with Hangul), offline |
@@ -77,9 +77,9 @@ src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does n
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
 src-tauri/wasm/         crate sori-wasm: the Rust kernels as one WebAssembly module (core/wasm.js), built by bundle.js
                         into build/sori.wasm; plain C exports (alloc/free and handles fed in steps): SHA-1 for the
-                        screen (sha1_smol; core/sha1.js) and the sound loops: noise reduction (nr.rs, fft.rs), reverb
-                        (rv.rs), biquad chains (bq.rs), true peaks and the limiter's gain (tp.rs), de-esser (de.rs),
-                        spectrogram columns (sp.rs)
+                        screen (sha1_smol; core/sha1.js) and the sound loops: noise reduction (nr.rs), reverb
+                        (rv.rs), biquad chains (bq.rs), the compressor (cp.rs), true peaks and the limiter's gain
+                        (tp.rs), de-esser (de.rs), spectrogram columns (sp.rs)
 src-tauri/cli/          Rust binary `sori` (crate sori-cli, on sori-core): the file commands of src/cli that need no
                         audio (info, new, track add/remove/move/set, tempo, clip move/delete/split/set/trim, range
                         delete/keep/insert, marker add/remove/set, script info) with the Node CLI's JSON, error codes
@@ -106,12 +106,17 @@ src/core/  (plain Node, no DOM / AudioContext)
   workers.js / worker.js pure work on other CPUs: run(mod, fn, args, signal) calls require('./' + mod)[fn] on one
                         of up to 8 workers (CPUs - 2): Web Workers without Node in Sori's windows (build/worker.js),
                         worker_threads in plain Node (unref'd while idle so a command exits); closed after 30 s idle.
-                        worker.js runs only encoders / voicedit / audiopack / effects and hands result buffers back
+                        worker.js runs only encoders / voicedit / audiopack / effects / loudness and hands result
+                        buffers back
                         uncopied. signal (AbortSignal): on abort a queued job leaves, a running one's worker is
                         terminated, the promise rejects with signal.reason (멈추기 lands at once). give: buffers
                         of args moved instead of copied (effects and 목소리 정리 hand over their fresh render).
                         Users: MP3 encoding, the app's effects and 목소리 정리 (and their previews, so the screen's
-                        thread never runs DSP), apply on several lines (voicedit.cleanTake), the CLI's packAhead
+                        thread never runs DSP), apply on several lines (voicedit.cleanTake), the CLI's packAhead.
+                        A worker may start its own (voice.js: a take of 30 s or more sends each channel's noise
+                        reduction and true peaks to one). A bundled worker starts it from a blob that importScripts
+                        build/worker.js (SORI_WORKER: its address): WebView2 does not fetch a worker script a worker
+                        asks for, only importScripts
   measure.js            sori measure: one rendered piece -> LUFS, peak, places over 0 dBFS, room noise, speech level,
                         quiet stretches (voicedit.quietLevels: the same reading as 긴 침묵 줄이기)
   voicedit.js           목소리 정리 on tracks for the app and the CLI: steps in place, then 긴 침묵 줄이기 cuts/pads;
@@ -130,11 +135,15 @@ src/core/  (plain Node, no DOM / AudioContext)
                         replaces (golden-hash tests from the JS results, test/unit/effects.js; 5 min stereo on a
                         quiet machine): noise reduction about 1.7x, reverb 2.3x, true peaks 3x and the limiter
                         2.2x (음량 맞추기 1.75x), EQ 1.9x, the gate 2.7x, the de-esser 1.4x (the engine's log10 /
-                        pow imported, called only between "no ㅅ" and "all ㅅ"), 목소리 정리 as a whole 1.8x. The
-                        spectrogram's columns measured the same and moved only so fft.js is no dependency. alloc
-                        answers 0 when memory is out: wasm.alloc throws instead of writing there.
-                        The compressor needs log10 and pow on every sample, so it
-                        measured no gain and stays JS, as do WAV bytes (measured the same), echo, fades and gain
+                        pow imported, called only between "no ㅅ" and "all ㅅ"), 목소리 정리 as a whole 1.8x.
+                        Since 2026-12-05 a step may also differ from the old bits by an amount nobody can hear,
+                        measured against them and stated in its test: the FFTs are realfft's (noise reduction 2.7x,
+                        at most -150 dB apart), the compressor uses Rust's log10 and exp (2.4x; the same bits on the
+                        tests' sounds). With the stages of a biquad chain run side by side, true peaks filtered a run
+                        of frames at a time, and a long take's channels on other CPUs (voice.js), 한 번에 깔끔하게 on
+                        10 min of stereo takes 4.8 s in Node (12.4 s before). alloc answers 0 when memory is out:
+                        wasm.alloc throws instead of writing there. WAV bytes stay JS (measured the same), as do
+                        echo, fades and gain
   recspool.js           a recording in flight on disk (<userData>/recording: meta.json + a part of interleaved
                         float32 every 10 s), read back after a crash (commands/recsafe.js asks at start, after the
                         autosave question); cleared once the take is in the project
@@ -238,7 +247,9 @@ test/standards.js       size limits (300 / 40 / 120), the stylesheets' design ru
 test/run.js             Node self-checks: runs test/unit/*.js in order (helpers.js = assert, fakes, CLI runner) — core,
                         worklet math (vm sandbox), CLI commands and pipe
 test/smoke.js           scripted end-to-end run inside Electron (npm run smoke); shipped in the installer. Runs the steps
-                        in test/smoke/<group>.js in order on one app session; kit.js = stubs + helpers
+                        in test/smoke/<group>.js in order on one app session; kit.js = stubs + helpers. Speed only
+                        (perf.js): SORI_PERF=<a .vproj copy>, SORI_DISK=<a big file>, SORI_FX60=<minutes> (한 번에
+                        깔끔하게 on a made-up stereo take: time, heap and the result's sha1, to compare the two shells)
 ```
 Requires point down only: `ui -> audio -> core`, `cli -> audio -> core` (cli is a top layer like ui; main.js requires
 `cli/pipe`). Views (`timeline`, `panels/`, `menus`) read state and call commands.
@@ -407,7 +418,7 @@ kinds:
 | `unsafe` WebView2 / Win32 | src/shared.rs, src/webview.rs | COM and Win32 calls have no safe form in the windows crate (shared buffers, permissions, crash events, capture, virtual desktop, window styles). The shared-buffer slice is WebView2 memory, mapped until the write ends |
 | `unsafe` FlushFileBuffers | src/live.rs | the client must read the reply before the pipe closes; tokio's pipe has no safe flush, and the clients wait for the server to close, so waiting for them first is no way out |
 | shared handle (`Arc`, `AppHandle`, COM reference) | core vproj (clip sources, file bytes), src/*.rs (tasks, event handlers), capture stream | one more count on the same thing, nothing copied: a task or handler that outlives the call needs its own |
-| real copy | cli: split clip, duplicate track, effect settings and character names in an answer; core: damaged source ids, track names in the damaged list, `load` of borrowed bytes; wasm: FFT table and window per handle; shell: smoke folder path for the exit thread | the result is a second thing of its own (two clips, a new track, a new JSON object), or it must outlive what it came from |
+| real copy | cli: split clip, duplicate track, effect settings and character names in an answer; core: damaged source ids, track names in the damaged list, `load` of borrowed bytes; wasm: the window per handle; shell: smoke folder path for the exit thread | the result is a second thing of its own (two clips, a new track, a new JSON object), or it must outlive what it came from |
 
 ## Edit semantics (edit.js)
 - `splitAt(clips, f)`: every clip strictly containing `f` becomes two clips. The left piece keeps the

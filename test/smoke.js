@@ -5,8 +5,10 @@ const host = require('../src/ui/host');
 const K = require('./smoke/kit');
 const { disk } = require('../src/core/disk');
 
-// SORI_PERF=<a copy of a .vproj>: only the speed steps (perf.js); SORI_FUZZ=<actions>: only random editing (fuzz.js)
-const GROUPS = process.env.SORI_PERF || process.env.SORI_DISK ? ['perf'] : process.env.SORI_FUZZ ? ['fuzz']
+// SORI_PERF=<a copy of a .vproj>, SORI_DISK, SORI_FX60: only the speed steps (perf.js); SORI_FUZZ=<actions>: only
+// random editing (fuzz.js)
+const PERF = process.env.SORI_PERF || process.env.SORI_DISK || process.env.SORI_FX60;
+const GROUPS = PERF ? ['perf'] : process.env.SORI_FUZZ ? ['fuzz']
   : ['edit', 'fx', 'voice', 'panels', 'files', 'script', 'longrec', 'cli', 'cliscript', 'view', 'find', 'history',
     'shots', 'layout'];
 // by name, not by path, so the screen's bundle carries them

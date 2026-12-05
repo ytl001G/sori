@@ -4,7 +4,6 @@ const WASM = require('./wasm');
 
 const N = 1024, HOP = 512, ROWS = 96, F_LO = 40;
 const HANN = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
-const TABLE = WASM.fftTable(N);
 const cache = new WeakMap(), pending = new Set();
 let rowBins = null, rowSr = 0;
 
@@ -32,7 +31,7 @@ function get(src, sr) {
   return e;
 }
 
-// the frames and their spectra are Rust (src-tauri/wasm/src/sp.rs, the transform a port of fft.js: same picture)
+// the frames and their spectra are Rust (src-tauri/wasm/src/sp.rs, a real-input transform)
 function computeCols(src, e, count) {
   const x0 = src.ch[0], x1 = src.ch[1] || x0, n = x0.length, end = Math.min(e.cols, e.done + count), k = end - e.done;
   if (k <= 0) return;
@@ -42,9 +41,9 @@ function computeCols(src, e, count) {
     p.set(x.subarray(from, Math.min(n, first + len)), from - first);
     return p;
   };
-  const mem = [TABLE, HANN, pad(x0), pad(x1), Uint32Array.from(bins(e.sr).flat()), new Float64Array(k * ROWS)];
-  WASM.withMem(mem, (t, h, a, b, rows, out) => {
-    m.sp_run(t, h, a, b, k, rows, ROWS, out);
+  const mem = [HANN, pad(x0), pad(x1), Uint32Array.from(bins(e.sr).flat()), new Float64Array(k * ROWS)];
+  WASM.withMem(mem, (h, a, b, rows, out) => {
+    m.sp_run(h, a, b, k, rows, ROWS, out);
     const pw = new Float64Array(m.memory.buffer, out, k * ROWS);
     for (let i = 0; i < pw.length; i++) {
       const db = 10 * Math.log10(pw[i] / (N * N / 16) + 1e-12); // full-scale sine ~ 0 dB

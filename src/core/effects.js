@@ -128,21 +128,21 @@ function biquadMag([b0, b1, b2, a1, a2], w) {
 }
 
 // ---- compressor: stereo-linked, dB-domain gain smoothing, no lookahead (no shift) ----
+// the loop is Rust (src-tauri/wasm/src/cp.rs); fed in steps, the smoothed gain carried between them
 function compressor(ch, sr, { threshold = -18, ratio = 4, attack = 10, release = 120, makeup = 0, knee = 6 }) {
-  const n = ch[0].length, out = ch.map(() => new Float32Array(n));
+  const m = WASM.get(), n = ch[0].length, out = ch.map(() => new Float32Array(n));
+  const step = Math.max(1, Math.min(STEP, n));
   const ca = Math.exp(-1 / (sr * attack / 1000)), cr = Math.exp(-1 / (sr * release / 1000));
-  let env = 0;
-  for (let i = 0; i < n; i++) {
-    let lv = 0;
-    for (const c of ch) { const v = Math.abs(c[i]); if (v > lv) lv = v; }
-    const x = 20 * Math.log10(lv + 1e-9), over = x - threshold;
-    let gr = 0;
-    if (2 * over > knee) gr = over * (1 - 1 / ratio);
-    else if (2 * Math.abs(over) <= knee) gr = (1 - 1 / ratio) * (over + knee / 2) ** 2 / (2 * knee);
-    env = gr > env ? ca * env + (1 - ca) * gr : cr * env + (1 - cr) * gr;
-    const g = dbToLin(makeup - env);
-    for (let k = 0; k < ch.length; k++) out[k][i] = ch[k][i] * g;
-  }
+  const p = Float64Array.of(threshold, ratio, knee, makeup, ca, cr);
+  const mem = [new Float32Array(ch.length * step), p, new Float64Array(1)];
+  WASM.withMem(mem, (buf, pp, env) => {
+    for (let at = 0; at < n; at += STEP) {
+      const k = Math.min(STEP, n - at);
+      ch.forEach((c, j) => new Float32Array(m.memory.buffer, buf + 4 * j * k, k).set(c.subarray(at, at + k)));
+      m.cp_run(buf, k, ch.length, pp, env);
+      out.forEach((o, j) => o.set(new Float32Array(m.memory.buffer, buf + 4 * j * k, k), at));
+    }
+  });
   return out;
 }
 
@@ -210,23 +210,21 @@ function reverb(ch, sr, { size = 60, decay = 60, wet = 30, bright = 50 }) {
 
 // ---- noise reduction: spectral gating against a noise profile ----
 // 2048-sample Hann frames every 512, the gate, overlap-add: the loop is Rust (src-tauri/wasm/src/nr.rs through
-// wasm.js), a step-for-step port of the JS loop it replaced (fft.js included), so the result is the same bits at
-// about 1.7x the speed. The window and the FFT's trig table are made here: Math.cos / Math.sin are the engine's.
+// wasm.js) on real-input transforms (realfft). The window is made here: Math.cos is the engine's.
 const N = 2048, HOP = 512, K = N / 2 + 1;
 const HANN = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
-const TABLE = WASM.fftTable(N);
 // average magnitude of the frames fully inside the piece (zero-padded edge frames read too quiet); a piece shorter
 // than one frame uses the padded ones
 function noiseProfile(ch) {
   const w = WASM.get(); let frames = 0;
-  return WASM.withMem([TABLE, HANN, new Float64Array(K), new Float32Array(STEP + N)], (t, h, mag, pin) => {
+  return WASM.withMem([HANN, new Float64Array(K), new Float32Array(STEP + N)], (h, mag, pin) => {
     for (const c of ch) {
       let x = c;
       if (c.length < N) { x = new Float32Array(c.length + 2 * N); x.set(c, N); }
       for (let at = 0, n; at + N <= x.length; at += n * HOP) {
         const part = x.subarray(at, at + STEP + N - HOP);
         new Float32Array(w.memory.buffer, pin, part.length).set(part);
-        frames += n = w.nr_profile(t, h, pin, part.length, mag);
+        frames += n = w.nr_profile(h, pin, part.length, mag);
       }
     }
     return Float32Array.from(new Float64Array(w.memory.buffer, mag, K), (m) => m / Math.max(1, frames));
@@ -238,9 +236,9 @@ function noiseReduce(ch, sr, { profile, reduction = 12, sensitivity = 6 }) {
   if (!profile) throw new Error('잡음 프로필이 없어요');
   const w = WASM.get(), floor = dbToLin(-reduction), th = dbToLin(sensitivity);
   const pr = Float64Array.from({ length: K }, (_, k) => profile[k]); // a missing bin is NaN: never opens
-  const mem = [TABLE, HANN, pr, new Float32Array(STEP), new Float32Array(STEP + N + HOP)];
-  return WASM.withMem(mem, (t, h, p, pin, pout) => ch.map((c) => {
-    const y = new Float32Array(c.length), k = w.nr_new(t, h, p, th, floor);
+  const mem = [HANN, pr, new Float32Array(STEP), new Float32Array(STEP + N + HOP)];
+  return WASM.withMem(mem, (h, p, pin, pout) => ch.map((c) => {
+    const y = new Float32Array(c.length), k = w.nr_new(h, p, th, floor);
     let made = 0;
     const take = (n) => { // the module's finished samples; the last ones run past the channel's end
       const m = Math.min(n, y.length - made);

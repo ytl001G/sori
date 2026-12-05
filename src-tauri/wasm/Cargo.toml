@@ -13,4 +13,7 @@ workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+realfft = "3"
+# realfft's transforms; only to turn on its WebAssembly SIMD code (off by default)
+rustfft = { version = "6.4", default-features = false, features = ["wasm_simd"] }
 sha1_smol = "1"

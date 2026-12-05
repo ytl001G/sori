@@ -27,14 +27,14 @@ const db = (x) => 20 * Math.log10(x);
 const track = (id, ch) => ({ id, name: id.toUpperCase(), clips: [E.makeClip(E.makeSource(ch), 0, id)] });
 const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
 
-t('loudness: a 997 Hz sine at -20 dBFS is -23 LUFS; 음량 맞추기 hits the target with peaks held at -1 dB', () => {
+t('loudness: a 997 Hz sine at -20 dBFS is -23 LUFS; 음량 맞추기 hits the target with peaks held at -1 dB', async () => {
   near(LD.integrated([sine(5 * sr, 997, sr, 0.1)], sr), -23.01, 0.05, 'LUFS');
   near(LD.integrated([sine(5 * sr, 997, sr, 0.1), sine(5 * sr, 997, sr, 0.1)], sr), -20.0, 0.05, 'stereo');
   assert.strictEqual(LD.integrated([new Float32Array(sr)], sr), -Infinity);
-  assert.strictEqual(LD.toLoudness([sine(sr / 4, 997, sr, 0.1)], sr, -16), null, 'shorter than one block');
+  assert.strictEqual(await LD.toLoudness([sine(sr / 4, 997, sr, 0.1)], sr, -16), null, 'shorter than one block');
   const spiky = sine(6 * sr, 300, sr, 0.03);
   for (let i = 0; i < spiky.length; i += sr / 2) spiky[i] = 0.9;
-  const y = LD.toLoudness([spiky], sr, -16);
+  const y = await LD.toLoudness([spiky], sr, -16);
   assert(FX.peak(y) <= 10 ** (-1 / 20) + 1e-6, 'peak ' + FX.peak(y));
   near(LD.integrated(y, sr), -16, 0.3, 'after');
   // true peak: a 12 kHz sine at 45 deg has every sample at 0.707 of the wave's top

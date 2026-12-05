@@ -100,9 +100,10 @@ t('noise profile: a 0.1 s piece reads like a 1 s one', () => {
   assert(Math.abs(db) < 0.5, db + ' dB');
   assert(sum(FX.noiseProfile([long.slice(0, 1000)])) > 0); // shorter than a frame: still a profile
 });
-// the hashes are the plain-JS loops' (fft.js for the noise reduction) that the Rust ones replaced: a port must not
-// change a sample. The sound has no Math functions in it: words (a triangle tone under a ramp envelope) over room
-// noise, digital silence, a click; longer than one feeding step.
+// the hashes are the plain-JS loops' that the Rust ones replaced: a port must not change a sample. Except the noise
+// reduction: its transforms are realfft's now, on this sound at most 3e-8 from the old fft.js port's (-150 dB; on 120 s
+// of louder noise one sample, 5e-10). The sound has no Math functions in it: words (a triangle tone under a ramp
+// envelope) over room noise, digital silence, a click; longer than one feeding step.
 function wasmCase() {
   const { sha1 } = require('../../src/core/sha1');
   const hash = (a) => sha1(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
@@ -119,14 +120,14 @@ t('noise reduction, reverb: the WebAssembly loops give the bits the JS loops gav
   const { hash, ch } = wasmCase(), prof = FX.noiseProfile([ch[0].subarray(12500, 17900)]);
   assert.strictEqual(hash(prof), '89495640934c447c3b54ea52e9cbdeeb83d8e28a', 'profile');
   assert.deepStrictEqual(FX.noiseReduce(ch, 48000, { profile: prof, reduction: 18 }).map(hash),
-    ['75618ca1982718beea65ebb6a8b0d59a9d438244', '22c80fdc53f9d03d2eb81c039aa03ed1069c62ee']);
+    ['ee448431620cc79fee04811873af39aea8ede1e6', '317dcc43143e83cea0340093b635e984e4961800']);
   assert.strictEqual(FX.noiseReduce([new Float32Array(0)], 48000, { profile: prof })[0].length, 0);
   assert.deepStrictEqual(FX.reverb(ch, 48000, { size: 70, decay: 40, wet: 35, bright: 30 }).map(hash),
     ['b21853d76ae1639b2a171de19ba6b0a93b0a1e86', '3d38cb361cd3ad8d45fe1638d775e5a898873e97'], 'reverb');
   assert.deepStrictEqual(FX.reverb([ch[0]], 44100, {}).map(hash),
     ['85416f35bcf1a09a1b843c41d19d65efe4ffd86d', 'e31d7fb02ed97acdfd105ce1f10dc023f2549dc9'], 'reverb from mono');
 });
-t('eq, true peaks, limiter, 음량 맞추기: the WebAssembly loops give the bits the JS loops gave', () => {
+t('eq, true peaks, limiter, 음량 맞추기: the WebAssembly loops give the bits the JS loops gave', async () => {
   const LD = require('../../src/core/loudness'), { hash, ch } = wasmCase();
   assert.deepStrictEqual(FX.eq(ch, 48000, { lowcut: 80, low: 3, mid: -4, high: 5, highcut: 16000 }).map(hash),
     ['15877fd781b4a5f343fd4308f5991bdf9b0eb00b', '74406a7fc73bb6e3468939b510eedce36f0c2df3'], 'eq');
@@ -135,7 +136,7 @@ t('eq, true peaks, limiter, 음량 맞추기: the WebAssembly loops give the bit
   assert.deepStrictEqual(LD.limit(ch.map((c) => c.map((v) => v * 3)), 48000, -1).map(hash),
     ['1893f077060b54438348ae75eb89ad7fbacf6e9a', '6538b7f7e23829fc69c3b9bfe217d95ccb3f7138'], 'limit');
   assert.strictEqual(LD.integrated(ch, 48000), -19.77416817290526);
-  assert.deepStrictEqual(LD.toLoudness(ch, 48000, -10).map(hash),
+  assert.deepStrictEqual((await LD.toLoudness(ch, 48000, -10)).map(hash),
     ['ed22a716798fc4533e9d6372b3cadc6ccb01da4b', 'af55ce2a10d0ff612298291e37350defd85af269'], 'toLoudness');
 });
 t('de-esser, hum, gate, spectrogram: the WebAssembly loops give the bits the JS loops gave; WAV bytes stay', () => {

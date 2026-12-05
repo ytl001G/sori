@@ -1,0 +1,4 @@
+# the WebAssembly kernels use fixed-width SIMD (every engine Sori runs on has had it since 2021): rustfft's SIMD
+# transforms and the vectorised loops
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

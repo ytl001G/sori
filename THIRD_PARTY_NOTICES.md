@@ -3,16 +3,20 @@
 Sori itself is under the MIT License (`LICENSE`). It ships these libraries unmodified, each under its own license.
 Most license texts come with each package (`node_modules/<package>/`, inside the installed app's `resources/app.asar`);
 the ones a package does not ship are in `licenses/` (also inside `app.asar`): the LGPL-3.0 and GPL-3.0 texts for lamejs,
-whose own LICENSE file is only the LAME FAQ, the MIT texts of fft.js and worker-f, and the BSD-3-Clause text of
-sha1_smol (compiled into `build/sori.wasm`, inside `build/app.js` and `build/worker.js`). That module also holds a Rust
-port of fft.js's transforms (`src-tauri/wasm/src/fft.rs`), under fft.js's MIT license.
+whose own LICENSE file is only the LAME FAQ, the MIT text of worker-f, and the texts of the Rust crates compiled
+into `build/sori.wasm` (inside `build/app.js` and `build/worker.js`): sha1_smol's BSD-3-Clause and the FFT crates' MIT
+(those offered under MIT or Apache-2.0 are used under MIT).
 
 | Library | Used for | License | Copyright | Source |
 |---|---|---|---|---|
 | @breezystack/lamejs 1.2.7 | MP3 export | LGPL-3.0 (`licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt`) | Alex Zhukov and contributors (a fork of zhuker/lamejs, based on LAME) | https://github.com/shijinyu/lamejs |
 | soundtouchjs 0.3.0 | tempo and pitch changes | LGPL-2.1 | Steve 'Cutter' Blades and contributors (a port of SoundTouch by Olli Parviainen) | https://github.com/cutterbl/SoundTouchJS |
 | sha1_smol 1.0.1 (Rust, compiled to WebAssembly) | blob and backup hashes in the screen | BSD-3-Clause (`licenses/sha1_smol-BSD-3-Clause.txt`) | Copyright (c) 2018, the respective contributors (Armin Ronacher, Koka El Kiwi) | https://github.com/mitsuhiko/sha1-smol |
-| fft.js 4.0.4 (its transforms, ported to Rust in `src-tauri/wasm/src/fft.rs`) | spectrum, noise reduction | MIT (`licenses/fft.js-MIT.txt`) | Copyright Fedor Indutny, 2017 | https://github.com/indutny/fft.js |
+| realfft 3.5.1 (Rust, compiled to WebAssembly) | spectrum, noise reduction (real-input transforms) | MIT (`licenses/realfft-MIT.txt`) | Copyright (c) 2020 Henrik Enquist and RealFFT contributors | https://github.com/HEnquist/realfft |
+| rustfft 6.4.1 (Rust, compiled to WebAssembly) | used by realfft (the transforms) | MIT OR Apache-2.0, used under MIT (`licenses/rustfft-MIT.txt`) | Copyright (c) 2015 The RustFFT Developers | https://github.com/ejmahler/RustFFT |
+| strength_reduce 0.2.4, transpose 0.2.3 (Rust, compiled to WebAssembly) | used by rustfft | MIT OR Apache-2.0, used under MIT (`licenses/strength_reduce-MIT.txt`, `licenses/transpose-MIT.txt`) | Copyright (c) 2015 The RustFFT Developers; Copyright (c) 2022 The transpose Developers | https://github.com/ejmahler/strength_reduce, https://github.com/ejmahler/transpose |
+| primal-check 0.3.4 (Rust, compiled to WebAssembly) | used by rustfft | MIT OR Apache-2.0, used under MIT (`licenses/primal-check-MIT.txt`) | Copyright (c) 2014 Huon Wilson | https://github.com/huonw/primal |
+| num-complex 0.4.6, num-traits 0.2.19, num-integer 0.1.47 (Rust, compiled to WebAssembly) | used by rustfft and realfft | MIT OR Apache-2.0, used under MIT (`licenses/num-complex-MIT.txt`, `licenses/num-traits-MIT.txt`, `licenses/num-integer-MIT.txt`) | Copyright (c) 2014 The Rust Project Developers | https://github.com/rust-num |
 | read-excel-file 9.3.14 | reading .xlsx scripts | MIT | Copyright (c) 2018 gitlab.com/catamphetamine | https://gitlab.com/catamphetamine/read-excel-file |
 | fflate 0.8.3 | used by read-excel-file (unzip .xlsx) | MIT | Copyright (c) 2026 Arjun Barrett | https://github.com/101arrowz/fflate |
 | saxen 11.2.0 | used by read-excel-file (XML) | MIT | Copyright (c) 2012 Vopilovskii Konstantin, (c) 2017-present Nico Rehwaldt | https://github.com/nikku/saxen |

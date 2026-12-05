@@ -115,15 +115,16 @@ function scaled(x, k) {
 }
 
 // to `target` LUFS, true peaks held at -1 dB; null when it cannot be measured. Limiting lowers the loudness a little,
-// so the gain is corrected and the limiter run again (up to 4 times, within 0.1 LU)
-function toLoudness(ch, sr, target) {
+// so the gain is corrected and the limiter run again (up to 4 times, within 0.1 LU). peaksOf: peaks, or the same
+// elsewhere (a Promise of it: voice.js reads a long take's channels on other CPUs)
+async function toLoudness(ch, sr, target, peaksOf = peaks) {
   const now = integrated(ch, sr);
   if (!Number.isFinite(now)) return null;
   let gainDb = target - now, y = null, pk = null, floor = Infinity;
   for (let pass = 0; pass < 4; pass++) {
     const k = 10 ** (gainDb / 20), f = 10 ** (-1 / 20) / k;
     // peaks scale with the gain: read once, exact down to half the ceiling's level (a later pass raises it a little)
-    if (f < floor) pk = peaks(ch, (floor = f / 2));
+    if (f < floor) pk = await peaksOf(ch, (floor = f / 2));
     y = limit(ch.map((x) => scaled(x, k)), sr, -1, scaled(pk, k));
     const off = target - integrated(y, sr);
     if (Math.abs(off) < 0.1) break;

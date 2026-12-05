@@ -6,6 +6,7 @@ const FX = require('./effects');
 const P = require('./fxparams');
 const LD = require('./loudness');
 const WASM = require('./wasm');
+const W = require('./workers');
 
 const LEVELS = ['low', 'mid', 'high'];
 const at = (level, list) => list[LEVELS.indexOf(level)];
@@ -168,7 +169,28 @@ function gate(ch, sr, { sound, depth }) {
   });
 }
 
-// ---- the steps: (ch, sr, level) -> new audio of the same length, or null when it cannot measure ----
+// a long take's channels go through noise reduction on other CPUs at once (each channel's is its own, the same
+// bits); a short one stays here: many short lines are cleaned side by side already. The true peaks likewise (a
+// frame's peak is the largest of its channels')
+const SPLIT_MIN = 30; // seconds
+const split = (ch, sr) => ch.length > 1 && ch[0].length >= SPLIT_MIN * sr;
+// on a worker the channels are this job's own and not read again (only their result is): moved, not copied (an hour
+// of stereo is 1.4 GB); elsewhere they may be the caller's
+const own = (ch) => !!globalThis.SORI_IN_WORKER && new Set(ch.map((c) => c.buffer)).size === ch.length
+  && ch.every((c) => c.byteOffset === 0 && c.byteLength === c.buffer.byteLength);
+function noiseReduce(ch, sr, params) {
+  if (!split(ch, sr)) return FX.noiseReduce(ch, sr, params);
+  const give = own(ch);
+  return Promise.all(ch.map((c) => W.run('effects', 'noiseReduce', [[c], sr, params], null, give ? [c.buffer] : [])
+    .then((r) => r[0])));
+}
+const peaksOf = (sr) => (ch, floor) => (!split(ch, sr) ? LD.peaks(ch, floor)
+  : Promise.all(ch.map((c) => W.run('loudness', 'peaks', [[c], floor]))).then(([a, ...rest]) => {
+    for (const b of rest) for (let i = 0; i < a.length; i++) if (b[i] > a[i]) a[i] = b[i];
+    return a;
+  }));
+
+// ---- the steps: (ch, sr, level) -> new audio of the same length (or its Promise), or null when it cannot measure ----
 const STEPS = {
   hum: (ch, sr, lv) => hum(ch, sr, { freq: humFreq(ch, sr), count: preset('hum', lv).count }),
   noise(ch, sr, lv) {
@@ -176,7 +198,7 @@ const STEPS = {
     if (!q) return null;
     if (q.db <= SILENT) return ch; // pauses of digital silence: no noise to take out (unchanged: no new clip)
     const profile = FX.noiseProfile(ch.map((c) => c.subarray(q.start, q.start + q.len)));
-    return FX.noiseReduce(ch, sr, { ...preset('noise', lv), profile });
+    return noiseReduce(ch, sr, { ...preset('noise', lv), profile });
   },
   gate(ch, sr, lv) {
     const q = quietest(ch, sr);
@@ -186,7 +208,7 @@ const STEPS = {
   even: (ch, sr, lv) => FX.compressor(ch, sr,
     P.PRESETS.comp.find((x) => x.name === at(lv, ['부드럽게', '목소리 고르게', '팟캐스트'])).values),
   deess: (ch, sr, lv) => deess(ch, sr, preset('deess', lv)),
-  loud: (ch, sr, lv) => LD.toLoudness(ch, sr, at(lv, [-23, -16, -14])),
+  loud: (ch, sr, lv) => LD.toLoudness(ch, sr, at(lv, [-23, -16, -14]), peaksOf(sr)),
 };
 // 한 번에 깔끔하게: its rows in processing order and the values it always opens with (no memory: a button always does
 // the same); the CLI's defaults too

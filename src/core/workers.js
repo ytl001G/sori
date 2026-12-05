@@ -7,10 +7,17 @@
 const cpus = (globalThis.navigator && navigator.hardwareConcurrency) || require('os').cpus().length || 2;
 const WORKERS = Math.max(1, Math.min(8, cpus - 2));
 const IDLE = 30000;
-// the screen's bundle sets SORI_BUILD (its own URL): build/worker.js next to it; plain Node: worker.js here
+// the screen's bundle sets SORI_BUILD (its own URL): build/worker.js next to it. A worker of that bundle starting its
+// own (a long take's channels, voice.js) starts a blob that loads the same file: WebView2 fetches no worker script a
+// worker asks for, but does fetch its importScripts. SORI_WORKER: that file's real address. Plain Node: worker.js here
 const FILE = () => require('path').join(__dirname, 'worker.js');
-const URL_OF = () => (globalThis.SORI_BUILD ? new URL('worker.js', globalThis.SORI_BUILD).href
-  : require('url').pathToFileURL(FILE()).href);
+function URL_OF() {
+  if (globalThis.SORI_BUILD) return new URL('worker.js', globalThis.SORI_BUILD).href;
+  if (!globalThis.SORI_BUNDLED) return require('url').pathToFileURL(FILE()).href;
+  const at = JSON.stringify(globalThis.SORI_WORKER || globalThis.location.href);
+  const src = `self.SORI_WORKER = ${at}; importScripts(${at});`;
+  return URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+}
 const free = [], waiting = [];
 let made = 0, idle = null;
 
