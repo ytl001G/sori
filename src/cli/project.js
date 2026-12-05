@@ -8,7 +8,8 @@ const SC = require('../core/script');
 const { readScript } = require('../core/scriptfile');
 const { describe, describeScript } = require('../core/summary');
 const { state, makeTrack, newProjectData } = require('../core/state');
-const { writeAtomic, writeAtomicSync, uniquePaths, newFolders } = require('../core/safewrite');
+const { writeAtomic, writeAtomicSync } = require('../core/safewrite');
+const { uniquePaths, newFolders } = require('../core/disk');
 const { pool, RENDERS } = require('../core/pool');
 const W = require('../core/workers');
 
@@ -172,7 +173,7 @@ function checkOverwrite(c, files) {
 // renamed only when every one is done; a failure removes the parts and the folders it made (as the app).
 // make(i) -> bytes
 async function writeAll(files, make, k = RENDERS) {
-  const done = [], made = newFolders(files);
+  const done = [], made = await newFolders(files);
   const write = async (f, act) => { try { await act(); } catch (e) { fail('WRITE_FAILED', `${f}: ${e.message}`); } };
   try {
     for (const d of new Set(files.map((f) => path.dirname(f)))) {

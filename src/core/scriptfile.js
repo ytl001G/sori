@@ -1,11 +1,16 @@
-// Reading a script file for 대본 넣기 and `sori script import` (spec §5-5). Plain Node: fs + read-excel-file.
-// .xlsx = the first sheet; .txt / .csv / .tsv are decoded as UTF-8, else CP949 (core/script.js).
-const fs = require('fs');
+// Reading a script file for 대본 넣기 and `sori script import` (spec §5-5): bytes through core/disk.js (the app's
+// host, or Node), parsed here. .xlsx = the first sheet (read-excel-file's universal build, which takes the bytes);
+// .txt / .csv / .tsv are decoded as UTF-8, else CP949 (core/script.js).
+const { disk } = require('./disk');
 const SC = require('./script');
 
 async function readScript(file) {
-  if (/\.xlsx$/i.test(file)) return SC.fromTable(await require('read-excel-file/node').readSheet(file));
-  const s = SC.decodeText(await fs.promises.readFile(file));
+  const bytes = await disk().readFile(file);
+  if (/\.xlsx$/i.test(file)) {
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    return SC.fromTable(await require('read-excel-file/universal').readSheet(ab));
+  }
+  const s = SC.decodeText(bytes);
   return /\.txt$/i.test(file) ? SC.fromTxt(s) : SC.fromTable(SC.parseCsv(s));
 }
 

@@ -66,27 +66,4 @@ function writeAtomicSync(file, data) {
     throw e;
   }
 }
-// paths for a set of files written together: one Windows sees as already taken (case ignored) gets ' (2)', ' (3)'
-// before its extension (이름이 겹치면 뒤에 (2))
-function uniquePaths(paths) {
-  const seen = new Set();
-  return paths.map((p) => {
-    const ext = path.extname(p), base = p.slice(0, p.length - ext.length);
-    let out = p;
-    for (let k = 2; seen.has(out.toLowerCase()); k++) out = `${base} (${k})${ext}`;
-    seen.add(out.toLowerCase());
-    return out;
-  });
-}
-
-// the folders writing these files makes, deepest first, known before any is made (two mkdir at the same moment do not
-// tell which one made a shared parent): an export that fails removes them again (the app and the CLI)
-function newFolders(paths) {
-  const out = new Set();
-  // a root that does not exist (a drive not there) is its own dirname: stop there, the write then fails
-  const up = path.dirname;
-  for (const f of paths) for (let d = up(f); !fs.existsSync(d) && d !== up(d); d = up(d)) out.add(d);
-  return [...out].sort((x, y) => y.length - x.length);
-}
-
-module.exports = { writeAtomic, writeAtomicSync, uniquePaths, newFolders };
+module.exports = { writeAtomic, writeAtomicSync };

@@ -84,7 +84,7 @@ def('openBackup', '백업에서 열기…', async () => {
   const b = await choose(all);
   if (!b || !(await F.confirmDiscard())) return;
   try {
-    if (!(await F.loadProjectFile(b.file, true, { pool: BK.poolReader(root) }))) return D.toast('멈췄어요 — 바뀐 것 없어요');
+    if (!(await F.loadProjectFile(b.file, true, { poolRoot: root }))) return D.toast('멈췄어요 — 바뀐 것 없어요');
   } catch (e) {
     const why = e.message.replace(/^프로젝트[^:]*:\s*/, ''); // loadProject's own prefix, not twice
     return D.toast(`백업을 열 수 없어요: ${why}. 다른 시간의 백업을 골라 보세요`, 'error');

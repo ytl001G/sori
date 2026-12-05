@@ -2,7 +2,7 @@
 // src/core/args.js), --path answers its file / folder window and --yes the app's own questions (unsaved changes,
 // overwrite, 대본 넣기 warnings), so the CLI can do everything the user can. Without them the user sees the
 // window, as with values.
-const fs = require('fs');
+const { exists } = require('../../core/disk');
 const path = require('path');
 const host = require('../host');
 const C = require('../commands');
@@ -47,12 +47,12 @@ function answerWindow(job, ch, opts, realInvoke) {
   if (ch === 'open-dialog') return resolved({ canceled: false, filePaths: pick });
   if (pick.length > 1) { job.err = 'a save window takes one --path'; return resolved({ canceled: true }); }
   // the save window asks before replacing a file; without --yes the user still decides
-  if (!yes && fs.existsSync(pick[0])) {
-    return D.ask({ title: `'${path.basename(pick[0])}' 파일이 이미 있어요.`, note: '덮어쓸까요?', yes: true,
+  const save = { canceled: false, filePath: pick[0] };
+  if (yes) return resolved(save);
+  return exists(pick[0]).then((there) => (!there ? save
+    : D.ask({ title: `'${path.basename(pick[0])}' 파일이 이미 있어요.`, note: '덮어쓸까요?', yes: true,
       buttons: [{ label: '취소', value: false }, { label: '덮어쓰기', value: true, primary: true }] })
-      .then((ok) => (ok ? { canceled: false, filePath: pick[0] } : { canceled: true }));
-  }
-  return resolved({ canceled: false, filePath: pick[0] });
+      .then((ok) => (ok ? save : { canceled: true }))));
 }
 
 // the command opens its dialog synchronously inside C.run; the values fill that first one. With --yes the CLI

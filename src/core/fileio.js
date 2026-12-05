@@ -1,5 +1,5 @@
 // The .vproj container (the WAV/MP3 encoders live in encoders.js). Pure (Uint8Array in/out) so npm test covers it.
-const crypto = require('crypto');
+const SH = require('./sha1');
 const { makeSource, makeClip, srcLen, clampFades, uid } = require('./edit');
 const P = require('./fxparams');
 const SC = require('./script');
@@ -44,16 +44,16 @@ function blobOf(s) {
 }
 // s's packed blob (made here, or on another CPU: cli/project.js) is reused by saves; s decodes from it when needed
 const keep = (s, blob) => (packed.set(s, { blob }), PK.park(s, blob, true), packed.get(s));
-const sha1 = (b) => crypto.createHash('sha1').update(b).digest('hex');
+const sha1 = SH.sha1;
 const hashOf = (e) => e.hash || (e.hash = sha1(e.blob));
 // prepack's sha1, 4 MB a step (a long recording's blob can be hundreds of MB)
 let hashing = null; // { e, h, at }
 function hashStep(e) {
-  if (!hashing || hashing.e !== e) hashing = { e, h: crypto.createHash('sha1'), at: 0 };
+  if (!hashing || hashing.e !== e) hashing = { e, h: SH.create(), at: 0 };
   const end = Math.min(e.blob.length, hashing.at + (4 << 20));
   hashing.h.update(e.blob.subarray(hashing.at, end));
   hashing.at = end;
-  if (end === e.blob.length) { e.hash = hashing.h.digest('hex'); hashing = null; }
+  if (end === e.blob.length) { e.hash = hashing.h.digest(); hashing = null; }
 }
 // every source the project uses (all takes of every line), by id
 function sourcesOf(project) {

@@ -1,12 +1,11 @@
 // Files: new project, 열기 (projects and audio), 저장, autosave + crash recovery (userData/autosave.vproj + .json, its
 // sound in userData/autosave/pool).
 const host = require('../host');
-const fs = require('fs');
+const { disk, exists } = require('../../core/disk');
 const path = require('path');
 const E = require('../../core/edit');
 const IO = require('../../core/fileio');
 const SCR = require('../../core/script');
-const { writeAtomic } = require('../../core/safewrite');
 const BK = require('../../core/backup');
 const S = require('../../core/settings');
 const engine = require('../../audio/engine');
@@ -90,21 +89,25 @@ def('open', '열기…', async () => {
 
 // the file in 4 MB pieces with a progress step each (the bar; 멈추기 throws out of step)
 async function readInSteps(p, step) {
-  const size = (await fs.promises.stat(p)).size, parts = [], mb = (n) => (n / 1048576).toFixed(0);
-  let got = 0;
-  for await (const part of fs.createReadStream(p, { highWaterMark: 4 << 20 })) {
-    parts.push(part); got += part.length;
-    await step(got, size, `${mb(got)} / ${mb(size)} MB`);
+  const st = await disk().stat(p), mb = (n) => (n / 1048576).toFixed(0);
+  if (!st) throw Object.assign(new Error('파일이 없어요'), { code: 'ENOENT' });
+  const out = new Uint8Array(st.size); // one array, filled in place (no second copy to join)
+  for (let got = 0; got < st.size;) {
+    const part = await disk().readRange(p, got, Math.min(4 << 20, st.size - got));
+    if (!part.length) throw new Error('파일이 읽는 도중 줄었어요');
+    out.set(part, got); got += part.length;
+    await step(got, st.size, `${mb(got)} / ${mb(st.size)} MB`);
   }
-  return Buffer.concat(parts);
+  return out;
 }
 // false when stopped (nothing changed). Recovery passes stoppable = false: stopping there and then editing would let
-// the autosave timer overwrite the crashed work. opts: fileio.loadProject's (a backup's pool). One bar: reading the
-// file is the first half, unpacking its sound the second (the longer part of a packed project)
-async function loadProjectFile(p, stoppable = true, opts) {
+// the autosave timer overwrite the crashed work. poolRoot: the folder whose pool holds a backup's sound. One bar:
+// reading the file is the first half, unpacking its sound the second (the longer part of a packed project)
+async function loadProjectFile(p, stoppable = true, { poolRoot } = {}) {
   const read = async (step) => {
     const half = (d, t, text) => step(d, 2 * t, text);
-    const g = IO.loadSteps(stoppable ? await readInSteps(p, half) : await fs.promises.readFile(p), opts); // a Buffer
+    const bytes = stoppable ? await readInSteps(p, half) : await disk().readFile(p);
+    const g = IO.loadSteps(bytes, { pool: poolRoot ? await BK.poolFor(poolRoot, bytes) : undefined });
     for (let r = g.next(); ; r = g.next()) {
       if (r.done) return r.value;
       if (stoppable) await step(r.value[1] + r.value[0], 2 * r.value[1], '소리 푸는 중');
@@ -142,9 +145,9 @@ async function openProject(p, ask) {
     D.toast(e.message.startsWith('프로젝트') ? e.message : '프로젝트를 열 수 없어요: ' + e.message, 'error');
   }
 }
-function openRecent(p) {
+async function openRecent(p) {
   if (p.toLowerCase().endsWith('.vproj')) return openProject(p);
-  if (!fs.existsSync(p)) { S.removeRecent(p); return gone(p); }
+  if (!(await exists(p))) { S.removeRecent(p); return gone(p); }
   return importAudio([p]);
 }
 
@@ -156,7 +159,7 @@ async function decodeAll(paths) {
     for (const [i, p] of paths.entries()) {
       await step(i, paths.length, `${path.basename(p)} (${i + 1}/${paths.length})`);
       try {
-        const buf = await fs.promises.readFile(p);
+        const buf = await disk().readFile(p);
         decoded.push({ p, ch: await engine.decode(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)) });
       } catch {
         D.toast(`${path.basename(p)}: 열 수 없는 파일이에요 (WAV · MP3 · FLAC · OGG · M4A 지원)`, 'error');
@@ -196,7 +199,7 @@ const savable = () => (state.recording
 async function writeProject(p) {
   try {
     const n = state.edits;
-    await writeAtomic(p, IO.saveProject(savable()));
+    await disk().writeAtomic(p, IO.saveProject(savable()));
     state.filePath = p;
     if (state.edits === n && !state.recording) {
       setDirty(false);
@@ -236,7 +239,7 @@ async function autosave() {
     const f = await autosavePaths();
     try {
       await BK.writeAutosave(f.data, f.dir, IO.saveThin(state.project));
-      await writeAtomic(f.meta, JSON.stringify({ filePath: state.filePath, time: Date.now() }));
+      await disk().writeAtomic(f.meta, JSON.stringify({ filePath: state.filePath, time: Date.now() }));
       writeOk('자동 저장하지 못했어요');
     } catch (e) { writeFailed('자동 저장하지 못했어요', e); return false; } // the next interval tries again
     if (!state.dirty) await clearAutosave();
@@ -246,14 +249,14 @@ async function autosave() {
 }
 async function clearAutosave() {
   const f = await autosavePaths();
-  for (const p of [f.data, f.meta]) await fs.promises.unlink(p).catch(() => {});
+  for (const p of [f.data, f.meta]) await disk().rm(p).catch(() => {});
 }
 async function recoverAutosave() {
   const f = await autosavePaths();
-  if (!fs.existsSync(f.data)) return false;
+  if (!(await exists(f.data))) return false;
   let meta = {};
   // data without meta: still recoverable
-  try { meta = JSON.parse(await fs.promises.readFile(f.meta, 'utf8')); } catch { /* no meta */ }
+  try { meta = JSON.parse(await disk().readText(f.meta)); } catch { /* no meta */ }
   host.send('recovery', true); // main.js keeps the autosave on a close meanwhile
   try { return await askRecover(f, meta); } finally { host.send('recovery', false); }
 }
@@ -265,7 +268,7 @@ async function askRecover(f, meta) {
     buttons: [{ label: '지우기', value: 'drop' }, { label: '복구', value: 'keep', primary: true }] });
   if (v === 'drop') { await clearAutosave(); return false; }
   try {
-    await loadProjectFile(f.data, false, { pool: BK.poolReader(f.dir) }); // an older, whole autosave: no pool needed
+    await loadProjectFile(f.data, false, { poolRoot: f.dir }); // an older, whole autosave: no pool needed
     state.filePath = typeof meta.filePath === 'string' ? meta.filePath : null;
     setDirty(true); // still unsaved: Ctrl+S writes it back to the original file
     D.toast(`복구했어요. ${named('save', '저장')}해야 원래 파일에 반영돼요`);
@@ -274,8 +277,8 @@ async function askRecover(f, meta) {
   } catch (e) {
     // kept aside, so the next autosave does not overwrite what might still be rescued
     const aside = path.join(path.dirname(f.data), `autosave-broken-${Date.now()}.vproj`);
-    const moved = await fs.promises.rename(f.data, aside).then(() => true, () => false);
-    await fs.promises.rename(f.dir, aside.replace(/\.vproj$/, '')).catch(() => {}); // its sound goes along
+    const moved = await disk().rename(f.data, aside).then(() => true, () => false);
+    await disk().rename(f.dir, aside.replace(/\.vproj$/, '')).catch(() => {}); // its sound goes along
     await clearAutosave();
     D.toast('자동 저장 파일을 열 수 없어요: ' + e.message
       + (moved ? `. 그 파일은 ${path.basename(aside)}(으)로 옮겨 두었어요` : ''), 'error');

@@ -3,34 +3,29 @@
 // 파일 > 백업에서 열기. A backup file holds no sound: each packed source (fileio saveThin) is stored once in
 // <root>/pool/<sha1>.snd and shared by every backup that has it, so 10 backups cost about one project's sound.
 // A group whose newest backup is over DAYS old goes (not the open project's); pool files no backup names go too.
-// Plain Node: the app passes the project and when to make one (src/ui/commands/backup.js).
-const fs = require('fs');
+// Files through core/disk.js: the app passes the project and when to make one (src/ui/commands/backup.js).
 const path = require('path');
-const crypto = require('crypto');
+const { disk } = require('./disk');
+const { sha1 } = require('./sha1');
 const IO = require('./fileio');
-const { writeAtomic } = require('./safewrite');
 
 const KEEP = 10, DAYS = 30, POOL = 'pool';
-const groupName = (key) => crypto.createHash('sha1').update(key).digest('hex').slice(0, 16);
+const groupName = (key) => sha1(key).slice(0, 16);
 const two = (n) => String(n).padStart(2, '0');
 // local time, sortable as text: 2026-11-08 17-12-05
 const stamp = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} `
   + `${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`;
 // a group's backups, newest first
-const backups = async (dir) => (await fs.promises.readdir(dir)).filter((f) => f.endsWith('.vproj')).sort().reverse();
+const backups = async (dir) => (await disk().readdir(dir)).filter((f) => f.endsWith('.vproj')).sort().reverse();
 const groups = async (root) => {
-  try { return (await fs.promises.readdir(root)).filter((g) => g !== POOL); } catch { return []; }
+  try { return (await disk().readdir(root)).filter((g) => g !== POOL); } catch { return []; }
 };
 // a backup's JSON only (an old full backup can be big)
 async function headOf(file) {
-  const fh = await fs.promises.open(file, 'r');
-  try {
-    const h = Buffer.alloc(12);
-    await fh.read(h, 0, 12, 0);
-    const all = Buffer.alloc(12 + Math.min(h.readUInt32LE(8), 64 << 20));
-    await fh.read(all, 0, all.length, 0);
-    return IO.readHead(new Uint8Array(all)).meta;
-  } finally { await fh.close(); }
+  const h = await disk().readRange(file, 0, 12);
+  if (h.length < 12) return IO.readHead(h).meta; // too short: readHead says so
+  const jlen = new DataView(h.buffer, h.byteOffset, 12).getUint32(8, true);
+  return IO.readHead(await disk().readRange(file, 0, 12 + Math.min(jlen, 64 << 20))).meta;
 }
 
 // group = { key, path (the project file or null), name }, thin = fileio.saveThin(project); returns the new file.
@@ -38,31 +33,31 @@ async function headOf(file) {
 async function write(root, group, thin, now = new Date()) {
   const dir = path.join(root, groupName(group.key)), pool = path.join(root, POOL);
   const name = stamp(now) + '.vproj', file = path.join(dir, name);
-  await fs.promises.mkdir(dir, { recursive: true });
-  await writeAtomic(path.join(dir, 'about.json'), JSON.stringify({ path: group.path, name: group.name }));
+  await disk().mkdir(dir);
+  await disk().writeAtomic(path.join(dir, 'about.json'), JSON.stringify({ path: group.path, name: group.name }));
   await fillPool(pool, thin.blobs);
-  await writeAtomic(file, thin.bytes);
+  await disk().writeAtomic(file, thin.bytes);
   try {
     // never the one just written: with the clock moved back its name sorts oldest
     const old = (await backups(dir)).filter((f) => f !== name).slice(KEEP - 1);
-    for (const f of old) await fs.promises.rm(path.join(dir, f), { force: true });
+    for (const f of old) await disk().rm(path.join(dir, f));
   } catch { /* the backup is made; an extra old one stays until the next backup prunes */ }
   return file;
 }
 // each blob once in <pool>/<sha1>.snd; one already there is not written again
 async function fillPool(pool, blobs) {
-  await fs.promises.mkdir(pool, { recursive: true });
+  await disk().mkdir(pool);
   for (const b of blobs) {
     const f = path.join(pool, b.hash + '.snd');
     // a pool file of the wrong size is a broken one (a crash, a disk error): write it again
-    const st = await fs.promises.stat(f).catch(() => null);
-    if (!st || st.size !== b.blob.byteLength) await writeAtomic(f, b.blob);
+    const st = await disk().stat(f).catch(() => null);
+    if (!st || st.size !== b.blob.byteLength) await disk().writeAtomic(f, b.blob);
   }
 }
 // pool files whose hash is not in `used` go
 async function prunePool(pool, used) {
-  for (const f of await fs.promises.readdir(pool).catch(() => [])) {
-    if (!used.has(f.replace(/\.snd$/, ''))) await fs.promises.rm(path.join(pool, f), { force: true });
+  for (const f of await disk().readdir(pool).catch(() => [])) {
+    if (!used.has(f.replace(/\.snd$/, ''))) await disk().rm(path.join(pool, f));
   }
 }
 // 자동 저장 (crash recovery, ui/commands/files.js): `file` = the project without its sound, <dir>/pool = the sound of
@@ -71,7 +66,7 @@ async function prunePool(pool, used) {
 async function writeAutosave(file, dir, thin) {
   const pool = path.join(dir, POOL);
   await fillPool(pool, thin.blobs);
-  await writeAtomic(file, thin.bytes);
+  await disk().writeAtomic(file, thin.bytes);
   await prunePool(pool, new Set(thin.blobs.map((b) => b.hash)));
 }
 // groups whose newest backup is over DAYS old go (but `keepKey`'s: the open project), then pool files no backup names.
@@ -85,9 +80,11 @@ async function tidy(root, keepKey, now = Date.now()) {
     const dir = path.join(root, g);
     try {
       const all = await backups(dir);
-      const newest = all.length ? (await fs.promises.stat(path.join(dir, all[0]))).mtimeMs : 0;
+      const st = all.length && (await disk().stat(path.join(dir, all[0])));
+      if (all.length && !st) throw Object.assign(new Error('gone while reading'), { code: 'ENOENT' });
+      const newest = st ? st.mtimeMs : 0;
       if (g !== keep && now - newest > DAYS * 864e5) {
-        await fs.promises.rm(dir, { recursive: true, force: true });
+        await disk().rm(dir, true);
         continue;
       }
       for (const f of all) {
@@ -98,12 +95,20 @@ async function tidy(root, keepKey, now = Date.now()) {
   }
   if (sure) await prunePool(path.join(root, POOL), used);
 }
-// for fileio.loadProject(bytes, { pool }): a blob by hash (a backup root, or the autosave's folder)
-const poolReader = (root) => (hash) => {
-  try { return fs.readFileSync(path.join(root, POOL, hash + '.snd')); } catch {
-    throw new Error('백업의 소리 파일이 없어요');
+// for fileio.loadProject(bytes, { pool }): the blobs a backup (`bytes`) names, read from <root>/pool first (a backup
+// root, or the autosave's folder) as loading is not async; a missing one throws when asked (it opens as silence)
+async function poolFor(root, bytes) {
+  const meta = IO.readHead(bytes).meta, blobs = new Map();
+  for (const s of (meta.pool && meta.sources) || []) {
+    if (/^[0-9a-f]{40}$/.test(s.hash) && !blobs.has(s.hash)) {
+      blobs.set(s.hash, await disk().readFile(path.join(root, POOL, s.hash + '.snd')).catch(() => null));
+    }
   }
-};
+  return (hash) => {
+    if (!blobs.get(hash)) throw new Error('백업의 소리 파일이 없어요');
+    return blobs.get(hash);
+  };
+}
 
 // every backup: [{ file, path, name, time (ms), size }], newest first; size = the project with its sound
 async function list(root) {
@@ -111,11 +116,12 @@ async function list(root) {
   for (const g of await groups(root)) {
     const dir = path.join(root, g);
     try {
-      const text = await fs.promises.readFile(path.join(dir, 'about.json'), 'utf8');
+      const text = await disk().readText(path.join(dir, 'about.json'));
       let about = {};
       try { about = JSON.parse(text) || {}; } catch { /* damaged: the group still lists, as 새 프로젝트 */ }
       for (const f of await backups(dir)) {
-        const file = path.join(dir, f), st = await fs.promises.stat(file);
+        const file = path.join(dir, f), st = await disk().stat(file);
+        if (!st) continue;
         const meta = await headOf(file).catch(() => null), sound = meta && meta.pool
           ? meta.sources.reduce((n, s) => n + (Number(s.size) || 0), 0) : 0;
         out.push({ file, path: about.path || null, name: String(about.name || '새 프로젝트'), time: st.mtimeMs,
@@ -126,4 +132,4 @@ async function list(root) {
   return out.sort((a, b) => b.time - a.time);
 }
 
-module.exports = { KEEP, DAYS, write, writeAutosave, tidy, list, poolReader };
+module.exports = { KEEP, DAYS, write, writeAutosave, tidy, list, poolFor };

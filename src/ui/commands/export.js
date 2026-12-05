@@ -1,12 +1,11 @@
 // 내보내기: the mix (all tracks or the current one; whole, selection or one file per marker segment) and, in a script
 // project, 대사별 내보내기 (one file per line's ★ take).
 const host = require('../host');
-const fs = require('fs');
 const path = require('path');
 const E = require('../../core/edit');
 const IO = require('../../core/fileio');
 const { peak } = require('../../core/effects');
-const { writeAtomic, uniquePaths, newFolders } = require('../../core/safewrite');
+const { disk, exists, uniquePaths, newFolders } = require('../../core/disk');
 const { pool, RENDERS } = require('../../core/pool');
 const SCR = require('../../core/script');
 const S = require('../../core/settings');
@@ -38,11 +37,11 @@ const doneToast = (msg) => D.toast(clipped ? `${msg} · 0dB를 넘어 잘린 곳
 async function writeAll(list, busyText, render, k = RENDERS) {
   const files = uniquePaths(list.map((f) => f.path)).map((p, i) => ({ ...list[i], path: p }));
   clipped = false;
-  const exist = files.filter((f) => fs.existsSync(f.path)).length;
+  const exist = (await Promise.all(files.map((f) => exists(f.path)))).filter(Boolean).length;
   const over = () => D.ask({ title: `같은 이름의 파일 ${exist}개가 이미 있어요.`, note: '덮어쓸까요?', yes: true,
     buttons: [{ label: '취소', value: false }, { label: '덮어쓰기', value: true, primary: true }] });
   if (exist && !(await over())) return false;
-  const parts = [], made = newFolders(files.map((f) => f.path)), doing = new Map(), n = files.length;
+  const parts = [], made = await newFolders(files.map((f) => f.path)), doing = new Map(), n = files.length;
   let done = 0;
   const r = await D.busy(busyText, async (step) => {
     // RENDERS files at once: the bar = files done + the parts rendered of those in flight
@@ -56,15 +55,15 @@ async function writeAll(list, busyText, render, k = RENDERS) {
         const f = files[i];
         await at(i)(0);
         const data = await render(f, at(i));
-        await fs.promises.mkdir(path.dirname(f.path), { recursive: true });
+        await disk().mkdir(path.dirname(f.path));
         parts.push(f.path + '.part');
-        await fs.promises.writeFile(f.path + '.part', data);
+        await disk().writeFile(f.path + '.part', data);
         doing.delete(i); done++;
       });
-      for (const f of files) await fs.promises.rename(f.path + '.part', f.path);
+      for (const f of files) await disk().rename(f.path + '.part', f.path);
     } catch (e) {
-      await Promise.all(parts.map((p) => fs.promises.rm(p, { force: true })));
-      for (const d of made) await fs.promises.rmdir(d).catch(() => {}); // deepest first; only when empty
+      await Promise.all(parts.map((p) => disk().rm(p)));
+      for (const d of made) await disk().rmdir(d).catch(() => {}); // deepest first; only when empty
       throw e;
     }
   });
@@ -126,7 +125,7 @@ async function saveRender(fmt, ext, name, a, b, tracks) {
     clipped = false;
     const r = await D.busy('내보내는 중', async (step) => {
       const data = await renderFile(fmt, a, b, tracks, (x) => step(x, 1, '소리 섞는 중'));
-      await writeAtomic(out.filePath, data);
+      await disk().writeAtomic(out.filePath, data);
     });
     if (r === D.STOPPED) return D.toast('멈췄어요 — 바뀐 것 없어요');
     doneToast('내보냈어요: ' + path.basename(out.filePath));
@@ -184,12 +183,12 @@ function linesDialog(cur, all) {
 }
 // 전체 · 캐릭터 고르기 write into a new folder in the chosen one, '녹음 대사 2026-11-09 17-40' (project, time), a
 // folder per character in it; a name taken already gets (2), (3)…
-function linesFolder(dir) {
+async function linesFolder(dir) {
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
   const when = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}`;
   const name = safeName(`${state.filePath ? baseName(state.filePath) : '새 프로젝트'} 대사 ${when}`);
   let out = path.join(dir, name);
-  for (let n = 2; fs.existsSync(out); n++) out = path.join(dir, `${name} (${n})`);
+  for (let n = 2; await exists(out); n++) out = path.join(dir, `${name} (${n})`);
   return out;
 }
 // one file per line: the ★ take with its character's effects + the master chain, named 캐릭터-번호
@@ -205,7 +204,8 @@ async function exportLines() {
   const dir = await pickFolder('대사 파일을 저장할 폴더');
   if (!dir) return;
   const ext = v.format.startsWith('mp3') ? '.mp3' : '.wav';
-  const one = v.lines === 'line', top = one ? dir : linesFolder(dir), sub = (l) => (one ? [] : [safeName(l.char)]);
+  const one = v.lines === 'line', top = one ? dir : await linesFolder(dir);
+  const sub = (l) => (one ? [] : [safeName(l.char)]);
   const files = ready.map((l) => ({ l, path: path.join(top, ...sub(l), safeName(SCR.lineName(l)) + ext) }));
   const render = ({ l }, at) => {
     const t = { ...SCR.takeView(SCR.starTake(l), SC().chars[l.char]), mute: false, solo: false };

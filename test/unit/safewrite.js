@@ -35,13 +35,14 @@ t('cli export: a failure removes the parts and the folders the export made, not 
 });
 t('safewrite: names Windows sees as the same file get (2), (3)', () => {
   const p = (n) => path.join('out', n);
-  assert.deepStrictEqual(W.uniquePaths([p('캐릭터A-001.wav'), p('캐릭터a-001.wav'), p('캐릭터A-001.WAV'), p('b.wav')]),
+  const { uniquePaths } = require('../../src/core/disk');
+  assert.deepStrictEqual(uniquePaths([p('캐릭터A-001.wav'), p('캐릭터a-001.wav'), p('캐릭터A-001.WAV'), p('b.wav')]),
     [p('캐릭터A-001.wav'), p('캐릭터a-001 (2).wav'), p('캐릭터A-001 (3).WAV'), p('b.wav')]);
 });
-t('safewrite: newFolders ends at a drive that is not there (no endless loop)', () => {
+t('safewrite: newFolders ends at a drive that is not there (no endless loop)', async () => {
   const drive = [...'ZYXWVUTSRQPONMLKJIHG'].map((c) => c + ':/').find((d) => !fs.existsSync(d));
   if (process.platform !== 'win32' || !drive) return; // every letter taken: nothing to check here
-  assert.deepStrictEqual(W.newFolders([path.join(drive, 'a', 'b', 'x.wav')]),
+  assert.deepStrictEqual(await require('../../src/core/disk').newFolders([path.join(drive, 'a', 'b', 'x.wav')]),
     [path.join(drive, 'a', 'b'), path.join(drive, 'a')]);
 });
 

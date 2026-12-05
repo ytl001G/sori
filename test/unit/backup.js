@@ -27,7 +27,7 @@ t('backup: newest 10 per project, named by local time; each sound stored once in
   assert.strictEqual(names[0], '2026-11-08 17-03-00.vproj', 'the oldest went: ' + names[0]);
   assert.deepStrictEqual(all.map((b) => b.time), [...all.map((b) => b.time)].sort((x, y) => y - x), 'newest first');
   const one = mine.find((b) => b.file === last);
-  const back = IO.loadProject(fs.readFileSync(last), { pool: BK.poolReader(root) });
+  const bytes = fs.readFileSync(last), back = IO.loadProject(bytes, { pool: await BK.poolFor(root, bytes) });
   assert(one.size > fs.statSync(last).size + 1000, 'size counts the sound: ' + one.size);
   assert(back.tracks[1].clips[0].src.ch[0].length === 4800, 'opens with its sound from the pool');
   assert(all.some((b) => b.path === null && b.name === '새 프로젝트'), 'the unsaved group');
@@ -42,7 +42,7 @@ t('autosave: the file without sound, each sound once in its folder; sound no lon
   assert.strictEqual(fs.statSync(path.join(snd, a)).mtimeMs, 1000000, 'the sound already there was written again');
   await BK.writeAutosave(file, dir, IO.saveThin(proj(take2)));
   assert(ls(snd).length === 1 && !ls(snd).includes(a), 'the take no longer in it stayed');
-  const back = IO.loadProject(fs.readFileSync(file), { pool: BK.poolReader(dir) });
+  const bytes = fs.readFileSync(file), back = IO.loadProject(bytes, { pool: await BK.poolFor(dir, bytes) });
   const ch = back.tracks[0].clips[0].src.ch[0]; // 24-bit packed: within 1e-6
   assert(fs.statSync(file).size < 4800 && ch.every((x, k) => Math.abs(x - take2.ch[0][k]) < 1e-6),
     'opens with its sound from the folder');
@@ -68,7 +68,8 @@ t('backup: a folder without about.json is not listed; no backups folder = none; 
   fs.writeFileSync(path.join(root, 'stray', 'x.vproj'), 'x');
   assert(!(await BK.list(root)).some((b) => b.file.includes('stray')), 'stray listed');
   assert.deepStrictEqual(await BK.list(path.join(cliDir, 'no-such')), []);
-  assert.throws(() => BK.poolReader(root)('0'.repeat(40)), /소리 파일이 없어요/);
+  const pool = await BK.poolFor(root, IO.saveThin(proj()).bytes);
+  assert.throws(() => pool('0'.repeat(40)), /소리 파일이 없어요/);
 });
 const busy = () => Object.assign(new Error('locked'), { code: 'EBUSY' });
 t('backup: tidy keeps the pool when a backup cannot be read (locked); a damaged backup names nothing', async () => {
