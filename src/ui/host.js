@@ -21,4 +21,6 @@ module.exports = {
   zoom: (pct) => webFrame.setZoomFactor(pct / 100),
   pathOf: (file) => webUtils.getPathForFile(file),
   args: process.argv,
+  // the app folder (an .asar when installed): the page is <root>/src/ui/index.html
+  root: require('url').fileURLToPath(new URL('../../', location.href)),
 };

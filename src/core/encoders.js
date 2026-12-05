@@ -32,8 +32,8 @@ function encodeWav(ch, sr, bits = 16) {
 }
 
 function encodeMp3(ch, sr, kbps = 192) {
-  // package "exports" hides this ESM file; CJS entry exports nothing;
-  const lame = require('path').join(__dirname, '../../node_modules/@breezystack/lamejs/dist/lamejs.js');
+  // package "exports" hides this ESM file; CJS entry exports nothing; found next to the CJS entry, wherever it runs
+  const lame = require('path').join(require('path').dirname(require.resolve('@breezystack/lamejs')), 'lamejs.js');
   const { Mp3Encoder } = require(lame);
   const nch = Math.min(2, ch.length), enc = new Mp3Encoder(nch, sr, kbps), n = ch[0].length;
   const q = to16(), toI16 = (c, a, b) => Int16Array.from(c.subarray(a, b), q); // lamejs takes 16-bit samples

@@ -1,13 +1,10 @@
 // Inline Phosphor (regular) SVGs for <i data-icon="name">.
-const fs = require('fs');
-const path = require('path');
-
-const dir = path.join(__dirname, '..', '..', 'node_modules', '@phosphor-icons', 'core', 'assets', 'regular');
-const cache = new Map();
+// build/icons.json: the icons the screen names (data-icon="…" and icon: '…'), collected by bundle.js
+const ICONS = require('../../build/icons.json');
 
 function svg(name) {
-  if (!cache.has(name)) cache.set(name, fs.readFileSync(path.join(dir, name + '.svg'), 'utf8'));
-  return cache.get(name);
+  if (!ICONS[name]) throw new Error('icon not bundled: ' + name);
+  return ICONS[name];
 }
 
 function hydrate(root = document) {

@@ -1,9 +1,12 @@
 // One worker of workers.js: runs require('./' + mod)[fn](...args) and hands the result's sample buffers back without
 // copying them. A Web Worker with Node in Sori's windows, a worker_threads worker in plain Node.
-const path = require('path');
 const port = typeof postMessage === 'function' ? null : require('worker_threads').parentPort;
 const send = (m, list) => (port ? port.postMessage(m, list) : postMessage(m, list));
-const MODS = new Set(['encoders', 'voicedit', 'audiopack', 'effects']);
+// listed by name (not require by path), so the screen's bundle can carry them
+const MODS = {
+  encoders: () => require('./encoders'), voicedit: () => require('./voicedit'),
+  audiopack: () => require('./audiopack'), effects: () => require('./effects'),
+};
 
 // every typed array's buffer in x, once
 function buffers(x, out = new Set()) {
@@ -13,8 +16,8 @@ function buffers(x, out = new Set()) {
 }
 async function handle({ mod, fn, args }) {
   try {
-    if (!MODS.has(mod)) throw new Error('not a worker module: ' + mod);
-    const out = await require(path.join(__dirname, mod))[fn](...args);
+    if (!Object.hasOwn(MODS, mod)) throw new Error('not a worker module: ' + mod);
+    const out = await MODS[mod]()[fn](...args);
     send({ out }, [...buffers(out)]);
   } catch (e) { send({ error: e.message || String(e) }); }
 }

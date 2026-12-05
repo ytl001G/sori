@@ -7,7 +7,9 @@
   host (Tauri: same screen in WebView2, Rust in place of main.js) replaces one file; `fs` and `path` are next.
   `backgroundThrottling: false`: loop playback (redraw-loop tick) and the metronome pump (25 ms timer) must keep
   running when the window is covered or minimized; Chromium would otherwise pause rAF and slow timers to 1/s.
-- Plain JS, CommonJS modules, no bundler, no framework. Rendering: one `<canvas>` for the timeline,
+- Plain JS, CommonJS modules, no framework. The screen loads one bundle (`build/app.js`, made by `bundle.js` with
+  esbuild before start, smoke and dist; npm packages stay outside it, loaded from node_modules); tests and the CLI run
+  the source files directly. Rendering: one `<canvas>` for the timeline,
   small canvases for meters / EQ curve, DOM for everything else.
 - Audio: Web Audio API (decode, live graph, OfflineAudioContext for export) + AudioWorklet processors
   (compressor, limiter, meters, recorder) that run the same code live and offline.
@@ -16,6 +18,7 @@
 | Package | Why |
 |---|---|
 | `electron`, `electron-builder` (dev) | app runtime, Windows installer |
+| `esbuild` (dev) | bundles the screen into one file: a page without Node (Tauri's WebView2) cannot `require` source files; packages stay external, so the LGPL ones (soundtouchjs, lamejs) remain separate replaceable files |
 | `@tauri-apps/cli` (dev) | the Tauri command line, for the planned move from Electron to Tauri (same screen in WebView2, a Rust shell in place of main.js: a far smaller installer); not used by the app yet |
 | `acorn` (dev) | parses JS for the size-limit check (`test/standards.js`): function lengths need real parsing (regex counting breaks on strings, regexes and template literals); no dependencies of its own |
 | `@breezystack/lamejs` | MP3 encoding (Chromium cannot encode MP3). Required by file path `dist/lamejs.js` (ESM via require(esm)); the CJS entry exports nothing and "exports" blocks the subpath |
@@ -30,6 +33,8 @@ The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`ne
 
 ## Files
 ```
+bundle.js               builds build/ (git-ignored): app.js (the screen) and worker.js (workers.js) bundles, a copy of
+                        worklets.js, icons.json (the Phosphor SVGs the screen names: data-icon="…", icon: '…')
 main.js                 Electron main: window, single instance, dialogs + user-data path (IPC), close guard,
                         removes the autosave and its sound folder on a normal close; --smoke: temp userData + fake
                         mic + own live pipe;

@@ -9,11 +9,21 @@ const K = require('./smoke/kit');
 const GROUPS = process.env.SORI_PERF ? ['perf'] : process.env.SORI_FUZZ ? ['fuzz']
   : ['edit', 'fx', 'voice', 'panels', 'files', 'script', 'longrec', 'cli', 'cliscript', 'view', 'find', 'history',
     'shots', 'layout'];
+// by name, not by path, so the screen's bundle carries them
+const STEPS = {
+  edit: () => require('./smoke/edit'), fx: () => require('./smoke/fx'), voice: () => require('./smoke/voice'),
+  panels: () => require('./smoke/panels'), files: () => require('./smoke/files'),
+  script: () => require('./smoke/script'), longrec: () => require('./smoke/longrec'), cli: () => require('./smoke/cli'),
+  cliscript: () => require('./smoke/cliscript'), view: () => require('./smoke/view'),
+  find: () => require('./smoke/find'),
+  history: () => require('./smoke/history'), shots: () => require('./smoke/shots'),
+  layout: () => require('./smoke/layout'), perf: () => require('./smoke/perf'), fuzz: () => require('./smoke/fuzz'),
+};
 
 async function run() {
   K.install();
   for (const g of GROUPS) {
-    for (const [name, fn, when] of require('./smoke/' + g)) {
+    for (const [name, fn, when] of STEPS[g]()) {
       if ((when === 'dev' && K.packaged) || (when === 'shots' && !K.shots)) continue;
       await K.step(name, fn);
     }

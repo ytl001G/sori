@@ -32,7 +32,7 @@ const sel = (a, b, tracks = T()) => {
 const tone = (f) => Float32Array.from({ length: sr * 2 },
   (_, i) => 0.4 * Math.sin(2 * Math.PI * f * i / sr) + (Math.random() - 0.5) * 0.02);
 const wav = path.join(dir, 'tone.wav');
-const packaged = __dirname.includes('.asar'); // the installed app has no node/electron to run the CLI with
+const packaged = host.root.includes('.asar'); // the installed app has no node/electron to run the CLI with
 const shots = process.env.SORI_SHOTS; // a folder: the screenshot steps run and write there
 
 function install() {
@@ -64,7 +64,7 @@ async function step(name, fn) {
 // sori: the real command line in a child process (the hidden window does the audio)
 const cli = (...argv) =>
   new Promise((res, rej) => require('child_process').execFile(process.env.npm_node_execpath || 'node',
-  [path.join(__dirname, '../../src/cli/sori.js'), ...argv], { cwd: dir, env: process.env, timeout: 60000 },
+  [path.join(host.root, 'src/cli/sori.js'), ...argv], { cwd: dir, env: process.env, timeout: 60000 },
   (e, out, err) => { try { res(JSON.parse(out)); } catch { rej(new Error(`sori ${argv.join(' ')}: ${err || e}`)); } }));
 const ok = (r, what) => { assert(r.ok, what + ': ' + JSON.stringify(r)); return r; };
 

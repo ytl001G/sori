@@ -7,10 +7,10 @@
     "sori": "src/cli/sori.js"
   },
   "scripts": {
-    "start": "electron .",
+    "start": "node bundle.js && electron .",
     "test": "node test/standards.js && node test/run.js",
-    "dist": "electron-builder --win nsis",
-    "smoke": "electron . --smoke"
+    "dist": "node bundle.js && electron-builder --win nsis",
+    "smoke": "node bundle.js && electron . --smoke"
   },
   "author": "",
   "license": "MIT",
@@ -19,7 +19,8 @@
     "@tauri-apps/cli": "^2.13.0",
     "acorn": "^8.19.0",
     "electron": "^45.2.3",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
@@ -36,6 +37,7 @@
     "productName": "Sori",
     "files": [
       "main.js",
+      "build/**",
       "package.json",
       "LICENSE",
       "docs/cli.md",
