@@ -67,6 +67,9 @@ src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ 
                         sori live pipe, pipe.js's framing and names). --smoke: temp data + WebView2 folder, fake mic,
                         own pipe, scale 1.5 (SORI_SCALE; Electron's smoke covers 1), off screen at the bottom of the
                         window stack and never activated (WS_EX_NOACTIVATE; SORI_SHOW=1 shows it); capture: CapturePreview
+                        SORI_DESKTOP=<virtual desktop GUID>: a normal run's window moves itself to that desktop
+                        before it shows (checks with a real window away from the desktop in use). Events to the page
+                        always carry an args array (host.js spreads it)
 src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
                         export/read and .vproj load/save giving the same bytes as src/core (parity tests against
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)

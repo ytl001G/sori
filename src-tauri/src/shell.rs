@@ -92,7 +92,7 @@ impl Shell {
         let _ = win.unminimize();
         let _ = win.set_focus();
         if let (Some(f), true) = (f, asked) {
-            crate::emit(app, "open-path", f);
+            crate::emit(app, "open-path", vec![f.into()]);
         }
     }
 }
@@ -121,7 +121,7 @@ pub fn guard_close(win: &WebviewWindow) {
             return drop_autosave(&sh.data);
         }
         api.prevent_close();
-        crate::emit(&app, "ask-close", ());
+        crate::emit(&app, "ask-close", vec![]);
     });
 }
 

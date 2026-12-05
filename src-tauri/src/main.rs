@@ -132,6 +132,8 @@ fn main() {
         });
 }
 
-pub(crate) fn emit(app: &AppHandle, ch: &str, payload: impl serde::Serialize + Clone) {
-    let _ = app.emit(&format!("sori:{ch}"), payload);
+/// an event to the page: host.js calls the listener with the args spread, so they always go as an array (a bare
+/// value or () would reach it as a string spread into letters, or null)
+pub(crate) fn emit(app: &AppHandle, ch: &str, args: Vec<Value>) {
+    let _ = app.emit(&format!("sori:{ch}"), args);
 }

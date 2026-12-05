@@ -61,6 +61,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             .visible(false) // shown below without activating (no_activate)
             .always_on_bottom(true);
     }
+    let desktop = std::env::var("SORI_DESKTOP").ok().filter(|_| !sh.hidden);
+    if desktop.is_some() {
+        b = b.visible(false).focused(false); // moved, then shown below
+    }
     let win = b.build()?;
     // Electron's sizes are the outer window's
     win.set_size(outer(&win, 1400.0, 860.0))?;
@@ -69,6 +73,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     if hidden {
         no_activate(&win)?;
     }
+    if let Some(id) = desktop {
+        on_desktop(&win, &id);
+    }
     let app2 = app.clone();
     win.with_webview(move |wv| unsafe {
         if let Ok(core) = wv.controller().CoreWebView2() {
@@ -76,6 +83,29 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         }
     })?;
     Ok(win)
+}
+
+/// SORI_DESKTOP=<virtual desktop GUID>: a test run with a real window on another virtual desktop than the one in
+/// use, shown there without activating (a window may only move itself between desktops)
+fn on_desktop(win: &WebviewWindow, id: &str) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+    let Ok(hwnd) = win.hwnd() else { return };
+    let hwnd = HWND(hwnd.0 as _);
+    let moved = (|| unsafe {
+        let guid = windows_core::GUID::try_from(id.trim_matches(['{', '}']))
+            .map_err(|_| windows_core::Error::empty())?;
+        let m: IVirtualDesktopManager = CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL)?;
+        m.MoveWindowToDesktop(hwnd, &guid)
+    })();
+    match moved {
+        Ok(()) => unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        },
+        Err(e) => eprintln!("SORI_DESKTOP {id}: {e}; the window stays hidden"),
+    }
 }
 
 /// the hidden smoke window never comes to the front: a window that cannot be activated (not by a click, focus() or
