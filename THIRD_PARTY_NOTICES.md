@@ -19,6 +19,7 @@ whose own LICENSE file is only the LAME FAQ, and the MIT texts of fft.js and wor
 | node-int64 0.4.0 | used by unzipper-esm | MIT | Copyright (c) 2014 Robert Kieffer | https://github.com/broofa/node-int64 |
 | @phosphor-icons/core 2.1.1 | icons | MIT | Copyright (c) 2023 Phosphor Icons | https://github.com/phosphor-icons/phosphor-core |
 | Pretendard 1.3.9 | UI font | SIL Open Font License 1.1 (`node_modules/pretendard/dist/LICENSE.txt`) | Copyright (c) 2021, Kil Hyung-jin | https://github.com/orioncactus/pretendard |
+| fdlibm (e_pow.c, as in V8's ieee754.cc) | `src-tauri/cli/src/pow.rs`: dB to gain with the same bits as the JS app | permissive notice kept in the file ("Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved") | Copyright (C) 2004 by Sun Microsystems, Inc. | https://www.netlib.org/fdlibm/ |
 | Electron | the app shell | MIT (Chromium and others: `LICENSES.chromium.html` next to `Sori.exe`) | GitHub Inc. and contributors | https://github.com/electron/electron |
 
 ## LGPL libraries (lamejs, soundtouchjs)
