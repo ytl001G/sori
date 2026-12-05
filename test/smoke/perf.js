@@ -5,6 +5,7 @@ const C = require('../../src/ui/commands');
 const SC = require('../../src/core/script');
 const timeline = require('../../src/ui/timeline');
 const { log, painted, assert } = require('./kit');
+const { disk } = require('../../src/core/disk');
 
 const ms = (t) => Math.round(performance.now() - t);
 // the page has no Node (no process.memoryUsage): Chromium's JS heap, not the whole process
@@ -21,8 +22,24 @@ async function visit(ids) {
   return `goLine ${stats(go)} · timeline paint ${stats(paint)}`;
 }
 
+// SORI_DISK=<a big file>: the host's file reads, whole and in the 4 MB steps files.js opens a project with
+async function diskSpeed(f) {
+  const size = (await disk().stat(f)).size, STEP = 4 << 20;
+  let t = performance.now(); const whole = await disk().readFile(f); const a = ms(t);
+  t = performance.now(); let got = 0;
+  for (let at = 0; at < size; at += STEP) got += (await disk().readRange(f, at, STEP)).length;
+  const b = ms(t), mbs = (x) => Math.round(size / 1048576 / (x / 1000));
+  assert(whole.length === size && got === size, 'read all');
+  log.push(`disk ${Math.round(size / 1048576)} MB: readFile ${a} ms (${mbs(a)} MB/s), `
+    + `4 MB steps ${b} ms (${mbs(b)} MB/s)`);
+}
+
 module.exports = [
+  ['perf: host file reads (SORI_DISK)', async () => {
+    if (process.env.SORI_DISK) await diskSpeed(process.env.SORI_DISK);
+  }],
   ['perf: open, line switches, paint, save', async () => {
+    if (!process.env.SORI_PERF) return;
     let t = performance.now();
     await C.openProject(process.env.SORI_PERF); await painted();
     assert(state.project.script, 'a script project');

@@ -19,7 +19,23 @@
   // header values are ASCII: the path goes percent-encoded
   const write = (cmd) => (p, d) => call(cmd, body(d), { headers: { 'sori-path': encodeURIComponent(p) } });
   const op = (name) => (...args) => call('disk_op', { op: name, args });
-  const bytes = (b) => new Uint8Array(b);
+  // reads come as WebView2 shared buffers (src/shared.rs: the IPC body moved only 44-70 MB/s): copied out, released
+  const waiting = new Map();
+  let seq = 0;
+  window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
+    const { id } = e.additionalData, buf = e.getBuffer(), done = waiting.get(id);
+    waiting.delete(id);
+    const copy = new Uint8Array(buf).slice();
+    window.chrome.webview.releaseBuffer(buf);
+    if (done) done.res(copy);
+  });
+  const read = (args) => new Promise((res, rej) => {
+    const id = ++seq;
+    waiting.set(id, { res });
+    call('disk_read_shared', { ...args, id }).then((posted) => {
+      if (!posted) { waiting.delete(id); res(new Uint8Array(0)); }
+    }, (e) => { waiting.delete(id); rej(e); });
+  });
   let zoom = 1;
 
   if (BOOT.smoke) {
@@ -46,8 +62,8 @@
     env: BOOT.env,
     platform: 'win32',
     disk: {
-      readFile: (p) => call('disk_read', { path: p }).then(bytes),
-      readRange: (p, at, n) => call('disk_read_range', { path: p, at, n }).then(bytes),
+      readFile: (p) => read({ path: p }),
+      readRange: (p, at, n) => read({ path: p, at, n }),
       writeFile: write('disk_write_file'),
       writeAtomic: write('disk_write_atomic'),
       ...Object.fromEntries(['readText', 'rename', 'rm', 'rmdir', 'mkdir', 'stat', 'readdir'].map((n) => [n, op(n)])),

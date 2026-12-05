@@ -1,13 +1,13 @@
 //! The page's files (window.soriHost.disk), with src/core/disk.js nodeDisk's semantics: a missing file is null from
 //! stat, `rm` ignores a missing path, errors carry Node's e.code names (as libuv maps Windows errors). Bytes travel
-//! raw: reads answer with a tauri::ipc::Response, writes take the request body with the path in a header.
+//! raw: reads go through WebView2 shared memory (shared.rs), writes take the request body with the path in a header.
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::ipc::{InvokeBody, Request};
 
 #[derive(Serialize, Debug)]
 pub struct DiskError {
@@ -43,33 +43,28 @@ fn fail<'a>(op: &'a str, p: &'a str) -> impl FnOnce(io::Error) -> DiskError + 'a
     }
 }
 
-fn bad(message: &str) -> DiskError {
+pub fn bad(message: &str) -> DiskError {
     DiskError {
         message: message.into(),
         code: "EINVAL".into(),
     }
 }
 
-type Res<T> = Result<T, DiskError>;
+pub type Res<T> = Result<T, DiskError>;
 
-#[tauri::command]
-pub fn disk_read(path: String) -> Res<Response> {
-    fs::read(&path)
-        .map(Response::new)
-        .map_err(fail("open", &path))
-}
-
-/// n bytes from `at` (fewer at the end of the file)
-#[tauri::command]
-pub fn disk_read_range(path: String, at: u64, n: usize) -> Res<Response> {
+/// the whole file, or n bytes from `at` (fewer at the end of the file); also for shared.rs
+pub fn read_bytes(path: &str, range: Option<(u64, usize)>) -> Res<Vec<u8>> {
+    let Some((at, n)) = range else {
+        return fs::read(path).map_err(fail("open", path));
+    };
     let read = || -> io::Result<Vec<u8>> {
-        let mut f = fs::File::open(&path)?;
+        let mut f = fs::File::open(path)?;
         f.seek(SeekFrom::Start(at))?;
         let mut b = Vec::with_capacity(n);
         f.take(n as u64).read_to_end(&mut b)?;
         Ok(b)
     };
-    read().map(Response::new).map_err(fail("read", &path))
+    read().map_err(fail("read", path))
 }
 
 // the path header is percent-encoded UTF-8 (header values are ASCII)

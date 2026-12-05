@@ -6,6 +6,7 @@
 mod dialog;
 mod disk;
 mod live;
+mod shared;
 mod shell;
 mod webview;
 
@@ -90,8 +91,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             host_invoke,
             host_send,
-            disk::disk_read,
-            disk::disk_read_range,
+            shared::disk_read_shared,
             disk::disk_write_file,
             disk::disk_write_atomic,
             disk::disk_op,

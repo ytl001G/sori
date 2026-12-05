@@ -61,7 +61,9 @@ src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ 
                         start file + second start, data folder %APPDATA%\Sori as Electron's userData, smoke doors),
                         webview.rs (window; WebView2: browser args, mic allowed, no navigation, no browser keys or
                         context menu, crashed page noted), dialog.rs (Electron's dialog options), disk.rs (core/disk
-                        ops: Node error codes, raw bytes both ways, writeAtomic = sori-core safewrite), live.rs (the
+                        ops: Node error codes, writes as the raw request body, writeAtomic = sori-core safewrite),
+                        shared.rs (reads as WebView2 shared buffers: Tauri's IPC body moved 44-70 MB/s, the buffer
+                        ~340 MB/s, Electron's IPC ~140-180; SORI_DISK=<file> in smoke measures it), live.rs (the
                         sori live pipe, pipe.js's framing and names). --smoke: temp data + WebView2 folder, fake mic,
                         own pipe, scale 1.5 (SORI_SCALE; Electron's smoke covers 1), off screen at the bottom of the
                         window stack and never activated (WS_EX_NOACTIVATE; SORI_SHOW=1 shows it); capture not done
