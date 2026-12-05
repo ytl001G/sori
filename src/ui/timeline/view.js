@@ -42,7 +42,7 @@ const hexOf = (c) => (c.startsWith('#') ? c : '#000000');
 
 // keep the playhead in view while playing (page flip)
 function follow() {
-  if (!state.view.follow) return; // 설정 > 재생 중 화면 따라가기
+  if (!state.view.follow || !cv.W) return; // 설정 > 재생 중 화면 따라가기; a 0 px view (minimized) has nothing to show
   const x = frameToX(state.sel.playhead);
   if (x > cv.W - 24 || x < 0) v.scrollX = Math.max(0, state.sel.playhead / sr() - (cv.W * 0.1) / pps());
 }

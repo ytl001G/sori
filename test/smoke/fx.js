@@ -6,7 +6,8 @@ const E = require('../../src/core/edit');
 const engine = require('../../src/audio/engine');
 const P = require('../../src/core/fxparams');
 const { state, changed, makeTrack, history } = require('../../src/core/state');
-const { dir, stub, wait, painted, invokeOrig, assert, sr, T, end, sel, toasts } = require('./kit');
+const V = require('../../src/ui/timeline/view');
+const { dir, stub, wait, painted, invokeOrig, assert, sr, T, end, sel, toasts, until } = require('./kit');
 
 const peakOf = (ch) => ch.reduce((m, c) => { for (const v of c) m = Math.max(m, Math.abs(v)); return m; }, 0);
 // the first lane's first clip on screen at 200 px/s: cl() reads it, at(type, x, y) sends a mouse event, hx, hy = its
@@ -62,11 +63,14 @@ module.exports = [
   }],
   ['loop playback keeps looping while the window is minimized', async () => {
     sel(0.2, 0.6); state.loop = true; state.sel.playhead = Math.round(0.2 * sr);
+    const wrap = document.getElementById('timeline').parentElement, w0 = wrap.clientWidth;
     await invokeOrig('win', 'minimize'); await wait(300);
     await C.run('playPause'); await wait(1500);
     const p = engine.position() / sr, lp = engine.looping(); // engine time: does not depend on the redraw loop
     await C.run('playPause'); state.loop = false; state.sel.range = null;
-    await invokeOrig('win', 'restore'); await wait(300);
+    // the OS restores when it likes: until then the timeline is 0 px wide and follow() would scroll the next step
+    await invokeOrig('win', 'restore');
+    await until(() => wrap.clientWidth === w0 && V.cv.W === w0, 'the timeline is its width again after restore');
     assert(p >= 0.2 && p < 0.65, 'loop stopped while minimized, position ' + p.toFixed(2) + ' s');
     assert(lp && lp.a === Math.round(0.2 * sr) && lp.b === Math.round(0.6 * sr), 'the engine repeats the range itself');
   }],
