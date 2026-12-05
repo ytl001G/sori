@@ -1,0 +1,168 @@
+//! The project as .vproj stores it (docs/architecture.md "Data model"). Frames are integer sample frames at the
+//! project rate. Differences from the JS objects: no runtime ids (track, clip, marker, line ids are not saved; a
+//! line's ★ is a take index), and in a script project the lines own their takes and `tracks` stays empty (the JS app
+//! keeps the current line's takes in `project.tracks`). Effect settings, the master and the script's characters are
+//! kept as the JSON they were read from: the JS app clamps them when it loads the file.
+use crate::audiopack;
+use serde::{Serialize, Serializer};
+use serde_json::Value;
+use std::fmt;
+use std::sync::{Arc, OnceLock};
+
+/// A source's packed blob (audiopack) and its sha1, as saved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Packed {
+    pub blob: Vec<u8>,
+    pub hash: String,
+}
+
+impl Packed {
+    pub fn of(blob: Vec<u8>) -> Self {
+        let hash = sha1(&blob);
+        Packed { blob, hash }
+    }
+}
+
+pub(crate) fn sha1(b: &[u8]) -> String {
+    sha1_smol::Sha1::from(b).digest().to_string()
+}
+
+/// Sound that never changes (Invariant 1): 1 or 2 channels of equal length. Packed once, on first save; a loaded
+/// source keeps its file's blob, so saving it again writes the same bytes.
+pub struct Source {
+    id: String,
+    ch: Vec<Vec<f32>>,
+    packed: OnceLock<Packed>,
+}
+
+impl Source {
+    pub fn new(id: impl Into<String>, ch: Vec<Vec<f32>>) -> Self {
+        Source { id: id.into(), ch, packed: OnceLock::new() }
+    }
+    pub(crate) fn with_packed(id: String, ch: Vec<Vec<f32>>, p: Packed) -> Self {
+        Source { id, ch, packed: OnceLock::from(p) }
+    }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn ch(&self) -> &[Vec<f32>] {
+        &self.ch
+    }
+    pub fn channels(&self) -> usize {
+        self.ch.len()
+    }
+    pub fn frames(&self) -> usize {
+        self.ch.first().map_or(0, Vec::len)
+    }
+    /// the blob saves write (packed now if this source has none yet)
+    pub fn packed(&self) -> &Packed {
+        self.packed.get_or_init(|| Packed::of(audiopack::pack(&self.ch)))
+    }
+}
+
+impl fmt::Debug for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Source({}, {} ch x {})", self.id, self.channels(), self.frames())
+    }
+}
+
+fn src_id<S: Serializer>(s: &Arc<Source>, ser: S) -> Result<S::Ok, S::Error> {
+    ser.serialize_str(&s.id)
+}
+fn star_index<S: Serializer>(s: &Option<usize>, ser: S) -> Result<S::Ok, S::Error> {
+    ser.serialize_i64(s.map_or(-1, |i| i as i64))
+}
+
+/// A window (offset, length) into a source, placed at `start` on the timeline. Fields in the file's order.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Clip {
+    pub name: String,
+    pub start: u64,
+    pub offset: u64,
+    pub length: u64,
+    #[serde(serialize_with = "src_id")]
+    pub src: Arc<Source>,
+    pub gain: f64,
+    pub fade_in: u64,
+    pub fade_out: u64,
+    /// 'smooth' | 'fast' | 'slow'; None = linear
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fade_in_shape: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fade_out_shape: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Track {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    pub gain: f64,
+    pub pan: f64,
+    pub mute: bool,
+    pub solo: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fx: Option<Value>,
+    pub clips: Vec<Clip>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Marker {
+    pub frame: u64,
+    pub name: String,
+}
+
+/// A script line (대본 녹음 모드); `num` is a number or the text as written.
+#[derive(Debug, Clone, Serialize)]
+pub struct Line {
+    pub char: String,
+    pub num: Value,
+    pub text: String,
+    pub memo: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(serialize_with = "star_index")]
+    pub star: Option<usize>,
+    pub takes: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Script {
+    /// the current line's index
+    pub line: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chars: Option<Value>,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Project {
+    pub sample_rate: u32,
+    pub master: Option<Value>,
+    pub bpm: f64,
+    pub beats: u32,
+    /// 'time' | 'beats'
+    pub grid: String,
+    pub markers: Vec<Marker>,
+    pub tracks: Vec<Track>,
+    pub script: Option<Script>,
+    /// load result: tracks (or "line take") playing a source that opened as silence; never saved
+    pub damaged: Vec<String>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Project {
+            sample_rate: 48000,
+            master: None,
+            bpm: 120.0,
+            beats: 4,
+            grid: "time".into(),
+            markers: vec![],
+            tracks: vec![],
+            script: None,
+            damaged: vec![],
+        }
+    }
+}

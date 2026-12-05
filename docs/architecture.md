@@ -27,6 +27,7 @@
 | `read-excel-file` | reads the first sheet of an .xlsx script (대본 녹음 모드, app and `sori script`, via core/scriptfile.js) as rows; MIT, small (fflate + saxen). `readSheet()` from `read-excel-file/node`. The npm `xlsx` package was skipped: its npm release has open advisories (prototype pollution, ReDoS) |
 | `@phosphor-icons/core` | icon SVGs (UI UX Pro Max icon pick), inlined at startup |
 | `pretendard` | bundled UI font (Inter-based with Hangul), offline |
+| crates of `src-tauri/core` (Rust, not shipped yet) | `serde` + `serde_json` (`preserve_order`: effect settings keep their key order when saved again; `float_roundtrip`: numbers read back exactly), `sha1_smol` (the blobs' sha1, no dependencies); reasons and licenses in `src-tauri/core/README.md` |
 
 The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`net`) and the hidden window
 (`child_process` + the Electron binary already installed) are all built in.
@@ -41,6 +42,9 @@ main.js                 Electron main: window, single instance, dialogs + user-d
                         sori live pipe -> window; --cli=<dir>: hidden window for one CLI job (no lock, temp userData);
                         a .vproj argument (double-click): `start-file` (asked once after crash recovery) or
                         `open-path` to the running window (second-instance) -> openProject
+src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
+                        export/read and .vproj load/save giving the same bytes as src/core (parity tests against
+                        fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
 src/core/  (plain Node, no DOM / AudioContext)
   state.js              project, selection, view, ui panels, history (undo/redo), dirty flag
   edit.js               pure edit ops on clips (split, ripple delete, insert, trim, merge, regions, fades, remapFrame)
