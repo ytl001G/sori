@@ -1,21 +1,17 @@
 'use strict';
 // SHA-1, fed in steps: names a sound blob in the backup pool and a backup group. Node (CLI, tests): its crypto. The
-// screen has no Node (Electron's and Tauri's page): the same sha1 as sori-core, built to WebAssembly (src-tauri/wasm,
-// bundle.js -> build/sha1.wasm) and loaded once at start (load, app.js); about 4x faster than plain JS. WebCrypto has
-// no step-by-step digest and blobs reach hundreds of MB.
+// screen has no Node (Electron's and Tauri's page): the same sha1 as sori-core, in the WebAssembly module (wasm.js,
+// loaded at start by app.js); about 4x faster than plain JS. WebCrypto has no step-by-step digest and blobs reach
+// hundreds of MB.
+const WASM = require('./wasm');
 const STEP = 1 << 22; // bytes copied into the module per call: its memory stays one step
-let w = null, scratch = 0;
+let scratch = 0;
 const enc = new TextEncoder();
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
-// the screen: instantiate the module (async: a page may not compile WebAssembly over 4 KB synchronously)
-async function load(bytes) {
-  w = (await WebAssembly.instantiate(bytes, {})).instance.exports;
-  scratch = w.alloc(STEP);
-}
-
 function wasmHasher() {
-  if (!w) throw new Error('sha1: the WebAssembly module is not loaded');
+  const w = WASM.get();
+  scratch = scratch || WASM.alloc(STEP);
   const h = w.sha1_new();
   return {
     update(x) {
@@ -44,4 +40,4 @@ function create() {
 }
 const sha1 = (bytes) => create().update(bytes).digest();
 
-module.exports = { create, sha1, load, wasmHasher };
+module.exports = { create, sha1, wasmHasher };

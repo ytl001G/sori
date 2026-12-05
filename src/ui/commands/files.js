@@ -198,8 +198,10 @@ const savable = () => (state.recording
   ? { ...state.project, tracks: state.project.tracks.filter((t) => t.id !== history.hide) } : state.project);
 async function writeProject(p) {
   try {
-    const n = state.edits;
+    const n = state.edits, proj = state.project;
     await disk().writeAtomic(p, IO.saveProject(savable()));
+    // another project opened while the file was written: the path and the saved mark are not its own
+    if (state.project !== proj) { S.addRecent(p); return true; }
     state.filePath = p;
     if (state.edits === n && !state.recording) {
       setDirty(false);
@@ -236,13 +238,14 @@ let autosaving = null;
 async function autosave() {
   if (autosaving || !state.dirty || state.recording) return false;
   autosaving = (async () => {
-    const f = await autosavePaths();
+    const f = await autosavePaths(), proj = state.project, filePath = state.filePath;
     try {
-      await BK.writeAutosave(f.data, f.dir, IO.saveThin(state.project));
-      await disk().writeAtomic(f.meta, JSON.stringify({ filePath: state.filePath, time: Date.now() }));
+      await BK.writeAutosave(f.data, f.dir, IO.saveThin(proj));
+      await disk().writeAtomic(f.meta, JSON.stringify({ filePath, time: Date.now() }));
       writeOk('자동 저장하지 못했어요');
     } catch (e) { writeFailed('자동 저장하지 못했어요', e); return false; } // the next interval tries again
-    if (!state.dirty) await clearAutosave();
+    // saved meanwhile, or another project opened (its path must never go with this one's sound): no autosave
+    if (!state.dirty || state.project !== proj) await clearAutosave();
     return true;
   })();
   try { return await autosaving; } finally { autosaving = null; }

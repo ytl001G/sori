@@ -90,4 +90,4 @@ function request(req, ms) {
   });
 }
 
-module.exports = { name, nameFile, serve, request };
+module.exports = { name, serve, request };

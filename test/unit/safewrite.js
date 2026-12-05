@@ -56,3 +56,32 @@ t('safewrite: a first write removes temps killed writes left; not a running one\
   await W.writeAtomic(path.join(d, 'c.vproj'), 'new');
   assert.deepStrictEqual(fs.readdirSync(d).sort(), [mine, 'c.vproj', ...user].sort());
 });
+t('recspool: a recording cut off by a crash reads back whole frames; a kept take leaves no folder', async () => {
+  const SP = require('../../src/core/recspool');
+  const d = path.join(dir, 'recording'), rec = { chunks: [], channels: 2 };
+  const chunk = (n, v) => [Float32Array.from({ length: n }, (_, i) => v + i / 1000), new Float32Array(n).fill(-v)];
+  SP.start(d, rec, { sr: 44100, time: 5 }, 5);
+  rec.chunks.push(chunk(7, 0.1), chunk(3, 0.2));
+  await new Promise((r) => setTimeout(r, 40)); // a part goes out
+  rec.chunks.push(chunk(5, 0.3));
+  SP.stop(true);
+  const got = await SP.read(d);
+  assert.deepStrictEqual(got.meta, { sr: 44100, time: 5, channels: 2 });
+  const parts = fs.readdirSync(d).filter((f) => f.endsWith('.f32'));
+  assert.strictEqual(parts.length, 2, 'one part by the timer, one at stop');
+  const all = [0, 1].map((k) => Float32Array.from(rec.chunks.flatMap((c) => [...c[k]])));
+  assert.deepStrictEqual(got.ch, all);
+  // the crash came in the middle of the last part: 3 bytes short of its last frame
+  const last = path.join(d, '000002.f32');
+  fs.truncateSync(last, fs.statSync(last).size - 3);
+  const cut = await SP.read(d);
+  assert.deepStrictEqual(cut.ch, all.map((c) => c.subarray(0, 14)));
+  await SP.clear();
+  assert(!fs.existsSync(d), 'cleared');
+  assert.strictEqual(await SP.read(d), null);
+});
+t('safeName: no parent folder, no device name, no dot Windows would drop', () => {
+  const { safeName } = require('../../src/core/disk');
+  assert.deepStrictEqual(['..', 'CON', 'nul.txt', '끝. ', 'a/b', 'COM10', ''].map(safeName),
+    ['구간', '_CON', '_nul.txt', '끝', 'a_b', 'COM10', '구간']);
+});

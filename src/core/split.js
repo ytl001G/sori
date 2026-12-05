@@ -139,6 +139,6 @@ function addTakes(line, ch, ranges, look) {
 }
 
 module.exports = {
-  MIN_SOUND, MARGIN, SNAP, soundRuns, snap, pieces, groupOf, lineIndex, merge, splitAt, setEdge, addBound, dropBound,
+  soundRuns, snap, pieces, groupOf, lineIndex, merge, splitAt, setEdge, addBound, dropBound,
   everyPiece, pickLine, plan, addTakes,
 };

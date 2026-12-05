@@ -13,6 +13,7 @@ const { state, history, setHolding, sr, changed } = require('../../core/state');
 
 const R = () => require('./record'); // lazy: record.js requires this file on stop
 const ui = () => require('../split'); // lazy: the window requires dialogs, which load after commands
+const SAFE = () => require('./recsafe');
 const cont = () => R().recInfo() && R().recInfo().cont;
 
 // the lines pieces go to: the current one, then the list's lines after it in script order
@@ -61,7 +62,7 @@ def('splitFile', '긴 녹음 나누기…', async () => {
 // the recording (lead frames already cut from ch, not yet from the marks) -> the window -> takes. lost: the sound
 // exists only here (이어 녹음), so closing the window without 적용 asks first
 async function review(ch, c, lead, lost = true) {
-  try { await reviewIn(ch, c, lead, lost); } finally { if (lost) setHolding(false); }
+  try { await reviewIn(ch, c, lead, lost); } finally { if (lost) { setHolding(false); SAFE().clear(); } }
 }
 async function reviewIn(ch, c, lead, lost) {
   const rate = sr(), len = ch[0].length;

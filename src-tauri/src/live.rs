@@ -46,6 +46,24 @@ fn random_id() -> String {
     "sori-live-".to_string() + &b.iter().map(|x| format!("{x:02x}")).collect::<String>()
 }
 
+/// whether a Sori already serves the pipe written down: the Electron build shares the data folder but not the
+/// single-instance lock, and two apps would overwrite each other's autosave. A name a crashed run left opens nothing
+pub fn other_app() -> bool {
+    if std::env::var_os("SORI_PIPE").is_some() {
+        return false;
+    }
+    let Some(id) = name_file().and_then(|f| std::fs::read_to_string(f).ok()) else {
+        return false;
+    };
+    let pipe = format!(r"\\.\pipe\{}", id.trim());
+    let open = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(pipe);
+    // 231: every instance of the pipe is busy, so it is served
+    open.map_or_else(|e| e.raw_os_error() == Some(231), |_| true)
+}
+
 pub fn serve(app: AppHandle) {
     let fixed = std::env::var("SORI_PIPE").ok();
     let id = fixed.clone().unwrap_or_else(random_id);
@@ -84,10 +102,28 @@ async fn request(app: &AppHandle, req: Value) -> Value {
     let id = live.seq.fetch_add(1, Ordering::Relaxed) + 1;
     let (tx, rx) = oneshot::channel();
     live.pending.lock().unwrap().insert(id, tx);
+    let left = req.get("deadline").and_then(Value::as_f64).map(late);
     if app.emit("sori:live", (id, req)).is_err() {
         return closed;
     }
-    rx.await.unwrap_or(closed)
+    // a page that never answers (hung, reloaded): past the CLI's own deadline nobody waits for this entry
+    let Some(left) = left else {
+        return rx.await.unwrap_or(closed);
+    };
+    match tokio::time::timeout(left, rx).await {
+        Ok(res) => res.unwrap_or(closed),
+        Err(_) => {
+            live.pending.lock().unwrap().remove(&id);
+            json!({ "ok": false, "error": "TIMEOUT", "message": "the app did not answer in time" })
+        }
+    }
+}
+
+/// a second past the request's deadline (ms since 1970, the CLI's clock: the same computer), a day at most
+fn late(deadline: f64) -> std::time::Duration {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let left = deadline - now.map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    std::time::Duration::from_millis(left.clamp(0.0, 86_400_000.0) as u64 + 1000)
 }
 
 async fn handle(mut conn: NamedPipeServer, app: AppHandle) {

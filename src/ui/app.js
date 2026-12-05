@@ -206,13 +206,14 @@ wake();
 
 window.addEventListener('beforeunload', () => { engine.stop(); });
 
-// sha1 in the page is WebAssembly (core/sha1.js): loaded before anything opens a project
-const hashReady = require('../core/sha1').load(require('../../build/sha1.wasm'));
+// the page's sha1 and noise profile are WebAssembly (core/wasm.js): loaded before anything opens a project
+const hashReady = require('../core/wasm').load();
 if (SMOKE) hashReady.then(() => require('../../test/smoke').run());
 else { // crash recovery first, then the .vproj Sori was started with (double-click)
   engine.whenReady().then(async () => {
     await hashReady;
     await C.recoverAutosave();
+    await C.recoverRecording();
     const f = await host.invoke('start-file');
     if (f) await C.openProject(f);
     C.backupNow(); // tidies the backups (30 days) now, not only after 10 min

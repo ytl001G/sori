@@ -233,6 +233,17 @@ pub fn smoke_done(app: &AppHandle, ok: bool, log: &str) {
     exit(app, if ok { 0 } else { 1 });
 }
 
+/// another Sori (the other build) has the data folder: say so and leave, as a second start of this build would
+pub fn already_open() -> ! {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+    let text = w!("Sori가 이미 켜져 있어요.
+
+다른 버전의 Sori 창이 열려 있어요. 그 창을 닫은 뒤 다시 열어 주세요.");
+    unsafe { MessageBoxW(None, text, w!("Sori"), MB_OK | MB_ICONINFORMATION) };
+    std::process::exit(0)
+}
+
 pub fn exit(app: &AppHandle, code: i32) {
     let dir = app.state::<Shell>().smoke.clone();
     if let Some(w) = app.get_webview_window("main") {

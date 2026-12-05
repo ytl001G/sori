@@ -8,6 +8,7 @@ const { named } = require('../tips');
 const { def, T, SC, curLine, setLine } = require('./core');
 const { metroOpts, pause } = require('./play');
 const { newTake } = require('./script');
+const SAFE = require('./recsafe');
 const { state, history, makeTrack, setDirty, setHolding, changed, sr } = require('../../core/state');
 
 // { trackId, start, lineId }; 이어 녹음 (spec §5-5): no take, cont = { order: line ids, at: the cued one, marks: frames
@@ -49,6 +50,7 @@ function keepTake(at, ch, { trackId, start, lineId }, quiet) {
 }
 async function stopRecording(quiet) {
   recBusy = true;
+  SAFE.stop(!!rec.cont); // 이어 녹음 stays only in memory until its pieces are applied: its copy on disk stays too
   let res;
   try { res = (await engine.stopRecording(recTrim)) || { ch: null, lead: 0 }; } finally { recBusy = false; }
   const lead = recTrim(res.lead), ch = res.ch; // cut while joined: no second copy
@@ -59,7 +61,7 @@ async function stopRecording(quiet) {
   // 이어 녹음: the whole recording goes to the 나누기 window (after the caller, e.g. a move to another line, is done)
   if (done.cont) {
     if (ch) setTimeout(() => require('./longrec').review(ch, done.cont, lead));
-    else setHolding(false);
+    else { setHolding(false); SAFE.clear(); }
     return changed();
   }
   const at = recSpot(done.trackId, done.lineId);
@@ -71,6 +73,7 @@ async function stopRecording(quiet) {
     if (history.top() === done.was.top) { setDirty(done.was.dirty); state.backupDue = done.was.due; }
   }
   else if (at) keepTake(at, ch, done, quiet);
+  SAFE.clear(); // the take is in the project now (or nothing was kept)
   return changed();
 }
 // before 대본 넣기 or an unsaved-changes question: a recording stops first and its take is kept; false while the
@@ -84,6 +87,7 @@ async function stopFirst() {
 // a new project or file: the recording ends without a take
 function dropRecording() {
   if (!state.recording) return;
+  SAFE.stop(); SAFE.clear();
   engine.stopRecording(); rec = null; state.recording = false;
   if (state.holding) setHolding(false);
 }
@@ -121,6 +125,7 @@ async function begin(cont) {
   // a take always starts at 0 s
   rec = { trackId: t && t.id, start: line ? 0 : state.sel.playhead, lineId: take ? line.id : null, cont, was };
   state.recording = true;
+  SAFE.start();
   const countIn = S.get().countIn * state.project.beats * 60 / state.project.bpm;
   // overdub: hear the other tracks; count-in clicks first (the mic audio from that time is cut on stop)
   // takes: hear only yourself

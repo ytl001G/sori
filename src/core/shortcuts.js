@@ -37,7 +37,6 @@ function setOverrides(over = {}) {
 }
 const bindings = () => KEYS;
 const keysFor = (cmd, map = KEYS) => Object.keys(map).filter((key) => map[key] === cmd);
-const defaultKeysFor = (cmd) => keysFor(cmd, DEFAULT_KEYS);
 
 const keyOf = (e) => (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.altKey ? 'Alt+' : '')
   + e.code;
@@ -78,5 +77,5 @@ function labelFor(cmd) {
 }
 
 module.exports = {
-  DEFAULT_KEYS, bindings, setOverrides, keysFor, defaultKeysFor, keyOf, labelFor, pretty, MODIFIER, rebind, parseKey,
+  DEFAULT_KEYS, bindings, setOverrides, keysFor, keyOf, labelFor, pretty, MODIFIER, rebind, parseKey,
 };

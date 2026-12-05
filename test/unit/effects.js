@@ -100,6 +100,60 @@ t('noise profile: a 0.1 s piece reads like a 1 s one', () => {
   assert(Math.abs(db) < 0.5, db + ' dB');
   assert(sum(FX.noiseProfile([long.slice(0, 1000)])) > 0); // shorter than a frame: still a profile
 });
+// the hashes are the plain-JS loops' (fft.js for the noise reduction) that the Rust ones replaced: a port must not
+// change a sample. The sound has no Math functions in it: words (a triangle tone under a ramp envelope) over room
+// noise, digital silence, a click; longer than one feeding step.
+function wasmCase() {
+  const { sha1 } = require('../../src/core/sha1');
+  const hash = (a) => sha1(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32) - 0.5;
+  const voice = (len, g) => Float32Array.from({ length: len }, (_, i) => {
+    if (i % 70000 > 60000) return 0;
+    if (i % 91000 === 500) return 1;
+    const env = Math.max(0, 1 - Math.abs((i % 18000) - 6000) / 6000), tri = Math.abs((i % 240) - 120) / 60 - 1;
+    return g * (env * (0.4 * tri + 0.1 * rnd()) + 0.004 * rnd());
+  });
+  return { hash, ch: [voice(300007, 1), voice(300007, 0.5)] };
+}
+t('noise reduction, reverb: the WebAssembly loops give the bits the JS loops gave', () => {
+  const { hash, ch } = wasmCase(), prof = FX.noiseProfile([ch[0].subarray(12500, 17900)]);
+  assert.strictEqual(hash(prof), '89495640934c447c3b54ea52e9cbdeeb83d8e28a', 'profile');
+  assert.deepStrictEqual(FX.noiseReduce(ch, 48000, { profile: prof, reduction: 18 }).map(hash),
+    ['75618ca1982718beea65ebb6a8b0d59a9d438244', '22c80fdc53f9d03d2eb81c039aa03ed1069c62ee']);
+  assert.strictEqual(FX.noiseReduce([new Float32Array(0)], 48000, { profile: prof })[0].length, 0);
+  assert.deepStrictEqual(FX.reverb(ch, 48000, { size: 70, decay: 40, wet: 35, bright: 30 }).map(hash),
+    ['b21853d76ae1639b2a171de19ba6b0a93b0a1e86', '3d38cb361cd3ad8d45fe1638d775e5a898873e97'], 'reverb');
+  assert.deepStrictEqual(FX.reverb([ch[0]], 44100, {}).map(hash),
+    ['85416f35bcf1a09a1b843c41d19d65efe4ffd86d', 'e31d7fb02ed97acdfd105ce1f10dc023f2549dc9'], 'reverb from mono');
+});
+t('eq, true peaks, limiter, 음량 맞추기: the WebAssembly loops give the bits the JS loops gave', () => {
+  const LD = require('../../src/core/loudness'), { hash, ch } = wasmCase();
+  assert.deepStrictEqual(FX.eq(ch, 48000, { lowcut: 80, low: 3, mid: -4, high: 5, highcut: 16000 }).map(hash),
+    ['15877fd781b4a5f343fd4308f5991bdf9b0eb00b', '74406a7fc73bb6e3468939b510eedce36f0c2df3'], 'eq');
+  assert.strictEqual(hash(LD.peaks(ch, 0)), 'bc8e8772d0a6e259b533fdf64dd6258b33bd76d0', 'peaks');
+  assert.strictEqual(hash(LD.peaks(ch, 0.3)), 'f9c00652e50834d6959a8cf781a7b119030a1b8c', 'peaks above a floor');
+  assert.deepStrictEqual(LD.limit(ch.map((c) => c.map((v) => v * 3)), 48000, -1).map(hash),
+    ['1893f077060b54438348ae75eb89ad7fbacf6e9a', '6538b7f7e23829fc69c3b9bfe217d95ccb3f7138'], 'limit');
+  assert.strictEqual(LD.integrated(ch, 48000), -19.77416817290526);
+  assert.deepStrictEqual(LD.toLoudness(ch, 48000, -10).map(hash),
+    ['ed22a716798fc4533e9d6372b3cadc6ccb01da4b', 'af55ce2a10d0ff612298291e37350defd85af269'], 'toLoudness');
+});
+t('de-esser, hum, gate, spectrogram: the WebAssembly loops give the bits the JS loops gave; WAV bytes stay', () => {
+  const V = require('../../src/core/voice'), IO = require('../../src/core/encoders'), { hash, ch } = wasmCase();
+  assert.deepStrictEqual(V.deess(ch, 48000, { amount: 8, freq: 5000 }).map(hash),
+    ['0d6d81645e4f1003b7592d5a3dce8eaed50b5796', '2a5958f5fb125d7ff9e38416ed5af2fa927ae3e0'], 'deess');
+  assert.deepStrictEqual(V.hum(ch, 48000, { freq: 60, count: 5 }).map(hash),
+    ['81b7f9a696274e6d50a5e74295bbc710f84a0a75', '11d0a6c84f392775d443d474af10d8a2f83d1cc1'], 'hum');
+  assert.deepStrictEqual(V.gate(ch, 48000, { sound: -40, depth: -20 }).map(hash),
+    ['aade045150f5120db405a0186940278b997903d2', '4c91b630adf7882c8b0b31d46d78388688bf6646'], 'gate');
+  const SP = require('../../src/core/spectro'), src = { ch }, e = SP.get(src, 48000);
+  while (e.done < e.cols) SP.computeCols(src, e, 100);
+  assert.strictEqual(hash(e.data), '8a8414a1e51ffd6036d410544f93adfb10872d19', 'spectrogram');
+  const hot = ch.map((c) => c.map((v) => v * 3)); // clips at both ends
+  assert.strictEqual(hash(IO.encodeWav(hot, 48000, 16)), '3afa685a19c3b7d97dca9a2bf5dace2e1eac2771', '16 bits');
+  assert.strictEqual(hash(IO.encodeWav(hot, 48000, 24)), 'a7e73551dabecb4764c09a4018f15d708a2d89c1', '24 bits');
+  assert.strictEqual(hash(IO.encodeWav([ch[0]], 44100, 16)), 'e0bf111819d8279e330438a5909d9472d1fbd98e', 'mono');
+});
 t('echo tail runs to -60 dB (cap 60 s) and fades out at the end', () => {
   const imp = new Float32Array(480); imp[0] = 1;
   assert(Math.abs(FX.echoTail({ delayMs: 500, feedback: 50 }) - (0.5 * 10 + 0.1)) < 1e-9);

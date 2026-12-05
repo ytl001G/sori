@@ -25,7 +25,7 @@ module.exports = {
   cmds, run, tick, seek, syncMetro, audible, recInfo, recTrim, markerSegments, takeProject,
   importAudio: F.importAudio, openProject: F.openProject, openRecent: F.openRecent, confirmDiscard: F.confirmDiscard,
   writeProject: F.writeProject, autosave: F.autosave, clearAutosave: F.clearAutosave,
-  recoverAutosave: F.recoverAutosave, backupNow, BACKUP_MS,
+  recoverAutosave: F.recoverAutosave, recoverRecording: require('./recsafe').recover, backupNow, BACKUP_MS,
   removeTrack, moveTrack, mixer, setFx, showFx, fxKey, FADE_SHAPES, setFadeShape, shapeOf, setTempo, moveMarker,
   historyTo, find, curLine, cue, cueNextLine, takeCount, goLine, visibleLines, lineAfter, setScriptView, setStar,
   importScript,

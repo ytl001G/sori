@@ -2,6 +2,7 @@
 // limiter. Used by 음량 맞추기 (voice.js). Pure, no DOM. A mono channel counts once, as the standard says: a centred
 // mono track leaves the stereo panner at -3 dB per side, so its export measures the same.
 const FX = require('./effects');
+const WASM = require('./wasm');
 
 // K-weighting: high shelf (+4 dB above ~1.7 kHz) then high pass (~38 Hz), for any sample rate
 function kStages(sr) {
@@ -17,12 +18,20 @@ const lufsOf = (z) => -0.691 + 10 * Math.log10(z);
 // mean square of 400 ms blocks every 100 ms, summed over channels
 function blocks(ch, sr) {
   const st = kStages(sr), B = Math.round(0.4 * sr), H = Math.round(0.1 * sr), n = ch[0].length, out = [];
+  const count = n >= B ? Math.floor((n - B) / H) + 1 : 0;
+  // the running sum of squares, kept only where a block starts (a) or ends (b): the sum at every sample was 8 bytes
+  // a sample (1.4 GB a channel for an hour)
   const pre = ch.map((c) => {
-    const x = st.reduce((y, s) => FX.runBiquad(y, s), c), p = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) p[i + 1] = p[i] + x[i] * x[i];
-    return p;
+    const x = FX.runBiquads(c, st), a = new Float64Array(count), b = new Float64Array(count);
+    let p = 0, i = 0, ia = 0, ib = 0;
+    while (ib < count) { // block ia starts at ia * H, block ib ends at ib * H + B: whichever comes first
+      const start = ia < count && ia * H <= ib * H + B, to = start ? ia * H : ib * H + B;
+      for (; i < to; i++) p += x[i] * x[i];
+      if (start) a[ia++] = p; else b[ib++] = p;
+    }
+    return [a, b];
   });
-  for (let s = 0; s + B <= n; s += H) out.push(pre.reduce((z, p) => z + (p[s + B] - p[s]) / B, 0));
+  for (let k = 0; k < count; k++) out.push(pre.reduce((z, [a, b]) => z + (b[k] - a[k]) / B, 0));
   return out;
 }
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -35,18 +44,6 @@ function integrated(ch, sr) {
   return lufsOf(mean(g));
 }
 
-// out[j] = min(a[j-L+1 .. j]) (monotonic queue)
-function slideMin(a, L) {
-  const out = new Float32Array(a.length), q = new Int32Array(a.length);
-  let h = 0, t = 0;
-  for (let j = 0; j < a.length; j++) {
-    while (t > h && a[q[t - 1]] >= a[j]) t--;
-    q[t++] = j;
-    if (q[h] <= j - L) h++;
-    out[j] = a[q[h]];
-  }
-  return out;
-}
 // True peak (as BS.1770 Annex 2, with a longer filter): the wave a player draws between samples can rise above every
 // sample (a 12 kHz sine at 45 deg: +3 dB; bright noise limited to -1 dB by samples alone: +4.1 dBTP), so the limiters
 // read it 4x: rows[p - 1] gives the point p/4 of the way from x[i] to x[i + 1] from x[i - TP_HALF + 1 .. i + TP_HALF]
@@ -68,30 +65,22 @@ const TAPS = tpTaps(), REACH = Math.max(...TAPS.map((r) => r.reduce((a, v) => a 
 // A point is at most REACH x the largest |x| it is read from: where that stays <= floor the filter is skipped (the
 // frame's own |x| stands), exact for anything above floor; a limiter needs no more
 function peaks(ch, floor = 0) {
-  const n = ch[0].length, H = TP_HALF, B = 1 << 16, out = new Float32Array(n), [r1, r2, r3] = TAPS;
-  // B frames at a time (memory stays small: the whole take at once briefly held 7x its size, audit 2026-11-12)
-  const p = new Float32Array(B + 2 * H), neg = new Float32Array(B + 2 * H);
-  for (const x of ch) {
-    for (let s = 0; s < n; s += B) {
-      const m = Math.min(B, n - s), w = m + 2 * H - 1;
-      for (let j = 0; j < w; j++) { // p[i + k] = x[s + i - H + 1 + k], zeros outside
-        const at = s - H + 1 + j;
-        p[j] = at >= 0 && at < n ? x[at] : 0;
-        neg[j] = -Math.abs(p[j]);
-      }
-      const near = slideMin(neg.subarray(0, w), 2 * H); // -max |p[j - 2H + 1 .. j]|
-      for (let i = 0; i < m; i++) {
-        out[s + i] = Math.max(out[s + i], Math.abs(x[s + i]));
-        if (-near[i + 2 * H - 1] * REACH <= floor) continue;
-        let a = 0, b = 0, c = 0;
-        for (let k = 0; k < 2 * H; k++) {
-          const v = p[i + k];
-          a += v * r1[k]; b += v * r2[k]; c += v * r3[k];
+  const n = ch[0].length, H = TP_HALF, B = 1 << 16, out = new Float32Array(n), m = WASM.get();
+  // B frames at a time (memory stays small); the loop is Rust (src-tauri/wasm/src/tp.rs), the JS loop's bits
+  WASM.withMem([Float64Array.from(TAPS.flatMap((r) => [...r])), new Float32Array(B + 2 * H), new Float32Array(B)],
+    (taps, p, o) => {
+      const view = (at, k) => new Float32Array(m.memory.buffer, at, k);
+      for (const x of ch) {
+        for (let s = 0; s < n; s += B) {
+          const k = Math.min(B, n - s), w = k + 2 * H - 1, first = s - H + 1; // p[j] = x[first + j], zeros outside
+          const from = Math.max(0, first), pv = view(p, w);
+          pv.fill(0); pv.set(x.subarray(from, Math.min(n, first + w)), from - first);
+          view(o, k).set(out.subarray(s, s + k));
+          m.tp_peaks(p, k, taps, REACH, floor, o);
+          out.set(view(o, k), s);
         }
-        out[s + i] = Math.max(out[s + i], Math.abs(a), Math.abs(b), Math.abs(c));
       }
-    }
-  }
+    });
   return out;
 }
 // Brickwall limiter with the rule of worklets.js Limiter (moving average of a trailing min-hold, 5 ms) but offline,
@@ -99,19 +88,30 @@ function peaks(ch, floor = 0) {
 // (pk, true peak) goes above the ceiling. A 50 ms release follows; it only ever lowers the gain further.
 function limit(ch, sr, ceilingDb = -1, pk = peaks(ch, 10 ** (ceilingDb / 20))) {
   const n = ch[0].length, L = Math.max(2, Math.round(sr * 0.005)), c = 10 ** (ceilingDb / 20);
-  const need = new Float32Array(n + L - 1).fill(1);
-  for (let i = 0; i < n; i++) if (pk[i] > c) need[i] = c / pk[i];
-  const hold = slideMin(need, L), g = new Float32Array(n), rel = 1 - Math.exp(-1 / (sr * 0.05));
-  let sum = 0, r = 1;
-  for (let j = 0; j < L - 1; j++) sum += hold[j];
-  for (let k = 0; k < n; k++) {
-    sum += hold[k + L - 1];
-    const avg = sum / L;
-    sum -= hold[k];
-    r = avg < r ? avg : r + (avg - r) * rel;
-    g[k] = r;
-  }
-  return ch.map((x) => x.map((v, i) => v * g[i]));
+  const g = new Float32Array(n), rel = 1 - Math.exp(-1 / (sr * 0.05)), m = WASM.get();
+  // the gain per frame is Rust (tp.rs), fed in steps: its gains come L - 1 frames behind the peaks
+  WASM.withMem([new Float32Array(FX.STEP), new Float32Array(FX.STEP + L)], (pin, pout) => {
+    const h = m.lim_new(L, c, rel);
+    let made = 0;
+    const take = (k) => { g.set(new Float32Array(m.memory.buffer, pout, k), made); made += k; };
+    for (let at = 0; at < n; at += FX.STEP) {
+      const part = pk.subarray(at, at + FX.STEP);
+      new Float32Array(m.memory.buffer, pin, part.length).set(part);
+      take(m.lim_push(h, pin, part.length, pout));
+    }
+    take(m.lim_end(h, pout));
+  });
+  return ch.map((x) => {
+    const y = new Float32Array(n);
+    for (let i = 0; i < n; i++) y[i] = x[i] * g[i];
+    return y;
+  });
+}
+// x * k (a plain loop: a callback per sample took a third of 음량 맞추기's time)
+function scaled(x, k) {
+  const y = new Float32Array(x.length);
+  for (let i = 0; i < x.length; i++) y[i] = x[i] * k;
+  return y;
 }
 
 // to `target` LUFS, true peaks held at -1 dB; null when it cannot be measured. Limiting lowers the loudness a little,
@@ -124,7 +124,7 @@ function toLoudness(ch, sr, target) {
     const k = 10 ** (gainDb / 20), f = 10 ** (-1 / 20) / k;
     // peaks scale with the gain: read once, exact down to half the ceiling's level (a later pass raises it a little)
     if (f < floor) pk = peaks(ch, (floor = f / 2));
-    y = limit(ch.map((x) => x.map((v) => v * k)), sr, -1, pk.map((v) => v * k));
+    y = limit(ch.map((x) => scaled(x, k)), sr, -1, scaled(pk, k));
     const off = target - integrated(y, sr);
     if (Math.abs(off) < 0.1) break;
     gainDb += off;
@@ -132,4 +132,4 @@ function toLoudness(ch, sr, target) {
   return y;
 }
 
-module.exports = { integrated, limit, toLoudness, kStages, peaks, tpTaps, TP_HALF };
+module.exports = { integrated, limit, toLoudness, peaks, tpTaps, TP_HALF };

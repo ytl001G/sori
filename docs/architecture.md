@@ -26,13 +26,13 @@
 | `acorn` (dev) | parses JS for the size-limit check (`test/standards.js`): function lengths need real parsing (regex counting breaks on strings, regexes and template literals); no dependencies of its own |
 | `@breezystack/lamejs` | MP3 encoding (Chromium cannot encode MP3). Required by file path `dist/lamejs.js` (ESM via require(esm)); the CJS entry exports nothing and "exports" blocks the subpath |
 | `soundtouchjs` | tempo change without pitch change and vice versa (WSOLA + rate transposer) |
-| `fft.js` | FFT for noise reduction and the spectrogram view |
+| fft.js's transforms, ported to Rust (`src-tauri/wasm/src/fft.rs`; not an npm dependency any more) | FFT for noise reduction and the spectrogram view: a step-for-step port, so both give the bits the library gave; its MIT text stays in `licenses/` |
 | `read-excel-file` | reads the first sheet of an .xlsx script (대본 녹음 모드, app and `sori script`, via core/scriptfile.js) as rows; MIT, small (fflate + saxen). `readSheet()` from `read-excel-file/node`. The npm `xlsx` package was skipped: its npm release has open advisories (prototype pollution, ReDoS) |
 | `@phosphor-icons/core` | icon SVGs (UI UX Pro Max icon pick), inlined at startup |
 | `pretendard` | bundled UI font (Inter-based with Hangul), offline |
 | crates of `src-tauri/core` (Rust, not shipped yet) | `serde` + `serde_json` (`preserve_order`: effect settings keep their key order when saved again; `float_roundtrip`: numbers read back exactly), `sha1_smol` (the blobs' sha1, no dependencies); reasons and licenses in `src-tauri/core/README.md` |
 | crates of the Tauri shell `src-tauri/` (sori-app, not shipped yet) | `tauri` + `tauri-build` (the shell; feature `devtools`: 개발자 도구 as in Electron), `tauri-plugin-dialog` (open/save dialogs with Electron's options), `tauri-plugin-single-instance` (one window per user, a second start hands over its .vproj), `webview2-com` + `windows` + `windows-core` (WebView2 calls Tauri has no API for: mic permission, crashed page, mute, no browser context menu; the pipe's FlushFileBuffers; versions pinned to wry's), `tokio` (`net`: the named pipe of sori live; `process`: the CLI child in smoke runs; already Tauri's runtime), `getrandom` (the live pipe's unguessable name), `serde` + `serde_json`. Licenses in THIRD_PARTY_NOTICES.md |
-| `sha1_smol` in `src-tauri/wasm` (shipped, as WebAssembly inside build/app.js) | the screen's SHA-1: about 4x the plain-JS one it replaced (200 MB: 0.6 s vs 2.6 s), the same crate sori-core hashes with; no wasm-bindgen (plain C exports). Building needs cargo and `rustup target add wasm32-unknown-unknown` (bundle.js runs it; npm test runs `bundle.js --wasm`) |
+| `sha1_smol` in `src-tauri/wasm` (shipped, as WebAssembly inside build/app.js and build/worker.js) | the screen's SHA-1: about 4x the plain-JS one it replaced (200 MB: 0.6 s vs 2.6 s), the same crate sori-core hashes with; no wasm-bindgen (plain C exports). Building needs cargo and `rustup target add wasm32-unknown-unknown` (bundle.js runs it; npm test runs `bundle.js --wasm`) |
 | crates of `src-tauri/cli` (Rust, not shipped yet) | none new: `sori-core` (path) and `serde_json` (already in sori-core; the answers are built as JSON with the same key order). The argument parser is a hand port of `src/core/args.js` (the same error messages; clap would word them its own way) |
 
 The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`net`) and the hidden window
@@ -75,8 +75,11 @@ src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ 
 src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
                         export/read and .vproj load/save giving the same bytes as src/core (parity tests against
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
-src-tauri/wasm/         crate sori-wasm: SHA-1 (sha1_smol) as a WebAssembly module for the screen (core/sha1.js);
-                        plain C exports (alloc/free, sha1_new/update/digest handles), built by bundle.js
+src-tauri/wasm/         crate sori-wasm: the Rust kernels as one WebAssembly module (core/wasm.js), built by bundle.js
+                        into build/sori.wasm; plain C exports (alloc/free and handles fed in steps): SHA-1 for the
+                        screen (sha1_smol; core/sha1.js) and the sound loops: noise reduction (nr.rs, fft.rs), reverb
+                        (rv.rs), biquad chains (bq.rs), true peaks and the limiter's gain (tp.rs), de-esser (de.rs),
+                        spectrogram columns (sp.rs)
 src-tauri/cli/          Rust binary `sori` (crate sori-cli, on sori-core): the file commands of src/cli that need no
                         audio (info, new, track add/remove/move/set, tempo, clip move/delete/split/set/trim, range
                         delete/keep/insert, marker add/remove/set, script info) with the Node CLI's JSON, error codes
@@ -116,9 +119,25 @@ src/core/  (plain Node, no DOM / AudioContext)
   disk.js               the file calls page code makes (readFile, readRange, writeAtomic, stat, ...), async; Node's by
                         default, the host's in the page (use()); uniquePaths, newFolders
   sha1.js               SHA-1 of blobs (.vproj, backups) and backup group names, fed in steps: Node's crypto in Node;
-                        in the page (no crypto module) src-tauri/wasm's module (build/sha1.wasm, inside app.js), loaded
-                        once at start (app.js awaits it before recovery / smoke). audiopack stayed JS: the Rust one was
-                        only ~15% faster and its WebAssembly memory grew to 3.5x the take (60 min > the 4 GB cap)
+                        in the page (no crypto module) the WebAssembly module (wasm.js). audiopack stayed JS: the
+                        Rust one was only ~15% faster and its WebAssembly memory grew to 3.5x the take (60 min > the
+                        4 GB cap)
+  wasm.js               the Rust kernels (src-tauri/wasm -> build/sori.wasm): get() is the instance, compiled at
+                        first use in Node and in workers (the screen's bundles carry the bytes); a page may not
+                        compile that much synchronously, so app.js and cli/headless.js await load() at start (before
+                        recovery / smoke). withMem copies typed arrays into the module's memory for one call. A
+                        computation moves here only when it measures faster AND gives the same bits as the JS it
+                        replaces (golden-hash tests from the JS results, test/unit/effects.js; 5 min stereo on a
+                        quiet machine): noise reduction about 1.7x, reverb 2.3x, true peaks 3x and the limiter
+                        2.2x (음량 맞추기 1.75x), EQ 1.9x, the gate 2.7x, the de-esser 1.4x (the engine's log10 /
+                        pow imported, called only between "no ㅅ" and "all ㅅ"), 목소리 정리 as a whole 1.8x. The
+                        spectrogram's columns measured the same and moved only so fft.js is no dependency. alloc
+                        answers 0 when memory is out: wasm.alloc throws instead of writing there.
+                        The compressor needs log10 and pow on every sample, so it
+                        measured no gain and stays JS, as do WAV bytes (measured the same), echo, fades and gain
+  recspool.js           a recording in flight on disk (<userData>/recording: meta.json + a part of interleaved
+                        float32 every 10 s), read back after a crash (commands/recsafe.js asks at start, after the
+                        autosave question); cleared once the take is in the project
   safewrite.js          every file write: own temp name + fsync + rename (retries a busy Windows rename)
                         The first write into a folder in a run removes temps <file>.<pid>.<n>.tmp of processes no
                         longer running (a write killed midway leaves one, up to the file's size; 40 kills: 24 -> 0);
@@ -406,7 +425,8 @@ clips that still exist (`tidySel`: 무음 넣기 inside a selected clip splits i
 
 ## Effects contract (effects.js)
 `fx(ch: Float32Array[], sr: number, params) -> Float32Array[]` — synchronous, never mutates input,
-all plain JS so `npm test` runs them in Node. Callers run them inside `D.busy` (below) with a step per target.
+in plain JS except the loops moved to WebAssembly (core/wasm.js, same bits); `npm test` runs them all in Node.
+Callers run them inside `D.busy` (below) with a step per target.
 
 ## Long jobs: progress and 멈추기 (dialogs.js busy)
 `D.busy(label, fn)` runs `fn(step)` behind the overlay. `await step(done, total, text)` shows the bar and

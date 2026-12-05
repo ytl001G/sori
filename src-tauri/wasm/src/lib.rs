@@ -1,8 +1,33 @@
-//! SHA-1 for the screen (src/core/sha1.js), which has no Node crypto: plain C exports over linear memory, no
-//! bindgen. A hasher is a handle (sha1_new); JS copies bytes into a block from alloc and feeds them in steps, so
-//! memory stays one step whatever the blob's size. Several hashers can be open at once (an idle-time blob hash and
-//! a backup group name).
+//! The Rust kernels of the JS core (src/core/wasm.js): plain C exports over linear memory, no bindgen. JS copies a
+//! step of bytes or samples into a block from alloc and calls; what must last between steps is a handle (sha1_new,
+//! nr_new, rv_new, lim_new) or a few numbers the caller keeps, so memory stays one step whatever the take's length.
+//!
+//! SHA-1 for the screen (src/core/sha1.js), which has no Node crypto: several hashers can be open at once (an
+//! idle-time blob hash and a backup group name).
+//!
+//! The sound loops (nr, rv, bq, tp, de) are ports of the JS loops they replaced and give the same bits: the same
+//! double operations in the same order, float32 where JS stored to a Float32Array. Anything from Math with more
+//! than one correct rounding (cos, exp, pow, log10) is worked out in JS and passed in, or imported (de.rs).
+mod bq;
+mod de;
+mod fft;
+mod nr;
+mod rv;
+mod sp;
+mod tp;
+
 use std::alloc::{alloc as raw_alloc, dealloc, Layout};
+
+/// Math.max of two numbers that are not -0: NaN if either is
+fn js_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if b > a {
+        b
+    } else {
+        a
+    }
+}
 
 fn layout(n: usize) -> Layout {
     Layout::from_size_align(n.max(1), 8).unwrap()

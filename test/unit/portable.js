@@ -6,8 +6,7 @@ const { assert, t } = require('./helpers');
 const node = (b) => crypto.createHash('sha1').update(b).digest('hex');
 
 // the screen's sha1 (WebAssembly, built by `node bundle.js --wasm`, which npm test runs first)
-t('sha1: the WebAssembly hasher equals Node crypto at every padding edge, at once and in uneven steps', async () => {
-  await SH.load(require('fs').readFileSync(require('path').join(__dirname, '../../build/sha1.wasm')));
+t('sha1: the WebAssembly hasher equals Node crypto at every padding edge, at once and in uneven steps', () => {
   let seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 24;
   // 55/56/63/64/65 bytes cross the padding edges; 200003 is several blocks and not a whole one

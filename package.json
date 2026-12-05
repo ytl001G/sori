@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node bundle.js && electron .",
-    "test": "node bundle.js --wasm && node test/standards.js && node test/run.js",
+    "test": "node bundle.js --wasm && node test/standards.js && node test/run.js && node test/rust.js",
     "dist": "node bundle.js && electron-builder --win nsis",
     "smoke": "node bundle.js && electron . --smoke",
     "start:tauri": "tauri dev",
@@ -27,7 +27,6 @@
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
     "@phosphor-icons/core": "^2.1.1",
-    "fft.js": "^4.0.4",
     "pretendard": "^1.3.9",
     "read-excel-file": "^9.3.14",
     "soundtouchjs": "^0.3.0"

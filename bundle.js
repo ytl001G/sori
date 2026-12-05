@@ -73,7 +73,7 @@ function stageWeb() {
   edit('src/ui/index.html', csp, csp + " connect-src 'self' http://ipc.localhost;");
 }
 
-// sha1 for the page (core/sha1.js): src-tauri/wasm built with cargo (wasm32 target) into build/sha1.wasm
+// the Rust kernels (core/wasm.js): src-tauri/wasm built with cargo (wasm32 target) into build/sori.wasm
 function wasm() {
   const cargo = path.join(process.env.USERPROFILE || '', '.cargo', 'bin', 'cargo');
   const r = require('child_process').spawnSync(fs.existsSync(cargo + '.exe') ? cargo : 'cargo',
@@ -83,7 +83,7 @@ function wasm() {
     throw new Error('cargo could not build src-tauri/wasm (needs: rustup target add wasm32-unknown-unknown)');
   }
   fs.copyFileSync(path.join(root, 'src-tauri/target/wasm32-unknown-unknown/release/sori_wasm.wasm'),
-    path.join(out, 'sha1.wasm'));
+    path.join(out, 'sori.wasm'));
 }
 
 async function main() {
@@ -100,6 +100,7 @@ async function main() {
       'process.platform': '"win32"' },
     banner: { js: 'globalThis.SORI_BUILD = document.currentScript.src;' } });
   await esbuild.build({ ...common, entryPoints: { worker: 'src/core/worker.js' }, outdir: out,
+    loader: { '.wasm': 'binary' },
     external: [...common.external, 'fs'], define: { 'process.env': '{}' },
     banner: { js: 'globalThis.SORI_BUNDLED = true;' } });
   stageWeb();

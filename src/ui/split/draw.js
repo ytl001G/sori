@@ -141,4 +141,4 @@ function detailHit(cv, w, clientX) {
   return { at: toF(x), toF };
 }
 
-module.exports = { drawOverview, drawDetail, pieceAt, detailHit, playAt };
+module.exports = { drawOverview, drawDetail, pieceAt, detailHit };

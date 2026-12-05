@@ -1,11 +1,12 @@
 // Spectrogram per Source (mono mix, log-frequency rows, 0..255 = -90..0 dB), computed a slice at a
 // time from the redraw loop so long files never freeze the UI. Cached by Source identity.
-const FFT = require('fft.js');
+const WASM = require('./wasm');
 
 const N = 1024, HOP = 512, ROWS = 96, F_LO = 40;
 const HANN = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+const TABLE = WASM.fftTable(N);
 const cache = new WeakMap(), pending = new Set();
-let fft = null, rowBins = null, rowSr = 0;
+let rowBins = null, rowSr = 0;
 
 // row r (0 = top = highest) covers FFT bins [lo, hi)
 function bins(sr) {
@@ -31,25 +32,25 @@ function get(src, sr) {
   return e;
 }
 
+// the frames and their spectra are Rust (src-tauri/wasm/src/sp.rs, the transform a port of fft.js: same picture)
 function computeCols(src, e, count) {
-  if (!fft) fft = new FFT(N);
-  const out = fft.createComplexArray(), frame = new Array(N), B = bins(e.sr);
-  const x0 = src.ch[0], x1 = src.ch[1] || x0, n = x0.length;
-  const end = Math.min(e.cols, e.done + count);
-  for (let c = e.done; c < end; c++) {
-    const s = c * HOP - N / 2;
-    for (let i = 0; i < N; i++) { const j = s + i; frame[i] = j >= 0 && j < n ? (x0[j] + x1[j]) * 0.5 * HANN[i] : 0; }
-    fft.realTransform(out, frame);
-    for (let r = 0; r < ROWS; r++) {
-      let m = 0;
-      for (let k = B[r][0]; k < B[r][1]; k++) {
-        const p = out[2 * k] * out[2 * k] + out[2 * k + 1] * out[2 * k + 1];
-        if (p > m) m = p;
-      }
-      const db = 10 * Math.log10(m / (N * N / 16) + 1e-12); // full-scale sine ~ 0 dB
-      e.data[c * ROWS + r] = Math.max(0, Math.min(255, Math.round((db + 90) / 90 * 255)));
+  const x0 = src.ch[0], x1 = src.ch[1] || x0, n = x0.length, end = Math.min(e.cols, e.done + count), k = end - e.done;
+  if (k <= 0) return;
+  const m = WASM.get(), len = (k - 1) * HOP + N, first = e.done * HOP - N / 2, from = Math.max(0, first);
+  const pad = (x) => { // the columns' samples, zeros outside the sound
+    const p = new Float32Array(len);
+    p.set(x.subarray(from, Math.min(n, first + len)), from - first);
+    return p;
+  };
+  const mem = [TABLE, HANN, pad(x0), pad(x1), Uint32Array.from(bins(e.sr).flat()), new Float64Array(k * ROWS)];
+  WASM.withMem(mem, (t, h, a, b, rows, out) => {
+    m.sp_run(t, h, a, b, k, rows, ROWS, out);
+    const pw = new Float64Array(m.memory.buffer, out, k * ROWS);
+    for (let i = 0; i < pw.length; i++) {
+      const db = 10 * Math.log10(pw[i] / (N * N / 16) + 1e-12); // full-scale sine ~ 0 dB
+      e.data[e.done * ROWS + i] = Math.max(0, Math.min(255, Math.round((db + 90) / 90 * 255)));
     }
-  }
+  });
   e.done = end;
 }
 

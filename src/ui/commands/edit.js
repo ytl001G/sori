@@ -295,4 +295,4 @@ def('insertSilence', '무음 넣기…', async () => {
   afterEdit();
 });
 
-module.exports = { rippleMarkers, historyTo };
+module.exports = { rippleMarkers, historyTo, resampleCh };

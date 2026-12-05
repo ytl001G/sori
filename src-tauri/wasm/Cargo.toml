@@ -3,7 +3,7 @@ name = "sori-wasm"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "SHA-1 (sha1_smol, as sori-core) as a WebAssembly module for the screen (src/core/sha1.js)"
+description = "The JS core's Rust kernels as a WebAssembly module (src/core/wasm.js): SHA-1 and the sound loops"
 publish = false
 
 [lib]

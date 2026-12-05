@@ -132,4 +132,4 @@ async function list(root) {
   return out.sort((a, b) => b.time - a.time);
 }
 
-module.exports = { KEEP, DAYS, write, writeAutosave, tidy, list, poolFor };
+module.exports = { KEEP, write, writeAutosave, tidy, list, poolFor };

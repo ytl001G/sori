@@ -103,9 +103,23 @@ function askBeforeClose(e, probe) {
 }
 ipcMain.on('close-now', () => { closing = true; win.close(); });
 
-app.whenReady().then(() => {
+// the other shell (the Tauri build) shares this data folder but not the single-instance lock: its live pipe answering
+// means it runs, and two apps would overwrite each other's autosave. A name left by a crashed run answers nothing.
+const otherShell = () => new Promise((resolve) => {
+  const name = SMOKE ? null : require('./src/cli/pipe').name();
+  if (!name) return resolve(false);
+  const sock = require('net').connect(name), done = (v) => { sock.destroy(); resolve(v); };
+  sock.on('connect', () => done(true)).on('error', () => done(false));
+  setTimeout(() => done(false), 1000);
+});
+app.whenReady().then(async () => {
   if (SECOND) return;
   if (CLI_JOB) return cliJob();
+  if (await otherShell()) {
+    dialog.showMessageBoxSync({ type: 'info', title: 'Sori', message: 'Sori가 이미 켜져 있어요.',
+      detail: '다른 버전의 Sori 창이 열려 있어요. 그 창을 닫은 뒤 다시 열어 주세요.' });
+    return app.quit();
+  }
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media'));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === 'media');
   createWindow();
@@ -124,6 +138,8 @@ function cliJob() {
 }
 // sori live: local pipe -> this window; src/ui/live/ validates and runs the app's own commands
 const livePending = new Map();
+const LATE = { ok: false, error: 'TIMEOUT', message: 'the app did not answer in time' };
+const late = (deadline) => Math.max(0, Math.min(deadline - Date.now(), 86400000)) + 1000;
 let liveSeq = 0;
 function serveLive() {
   ipcMain.on('live-reply', (_e, id, res) => {
@@ -134,8 +150,11 @@ function serveLive() {
   require('./src/cli/pipe').serve((req) => new Promise((resolve) => {
     const closed = { ok: false, error: 'NO_WINDOW', message: 'the Sori window is closed' };
     if (!win || win.isDestroyed()) return resolve(closed);
-    livePending.set(++liveSeq, resolve);
-    win.webContents.send('live', liveSeq, req);
+    const id = ++liveSeq;
+    livePending.set(id, resolve);
+    win.webContents.send('live', id, req);
+    // a page that never answers (hung, reloaded): past the CLI's own deadline nobody waits for this entry
+    if (Number.isFinite(req.deadline)) setTimeout(() => livePending.delete(id) && resolve(LATE), late(req.deadline));
   }));
 }
 app.on('window-all-closed', () => app.quit());

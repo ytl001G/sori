@@ -225,6 +225,6 @@ const projectEnd = (tracks) => Math.max(0, ...tracks.flatMap((t) => t.clips.map(
 
 module.exports = {
   uid, makeSource, makeClip, srcLen, clipEnd, sortClips, splitClip, splitAt, rippleDelete, insertGap,
-  clearRange, keepRange, renderRegion, replaceRegion, merge, trimClip, projectEnd, shiftFrom,
+  clearRange, keepRange, renderRegion, replaceRegion, merge, trimClip, projectEnd,
   fades, envAt, envBreaks, clampFades, remapFrame, markerSegments, fadeGain, fadeShapes, FADE_SHAPES, played, EDGE,
 };

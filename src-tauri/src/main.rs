@@ -102,6 +102,10 @@ fn main() {
             shared::disk_write_shared,
         ])
         .setup(move |app| {
+            // after the single-instance plugin: a second start of this build has left already
+            if !smoke && live::other_app() {
+                shell::already_open();
+            }
             let win = webview::create(app.handle())?;
             shell::guard_close(&win);
             live::serve(app.handle().clone());

@@ -10,6 +10,7 @@ const dir = process.argv.find((a) => a.startsWith('--cli=')).slice(6);
 (async () => {
   let res;
   try { // requires inside: a load error must still produce a result, or main.js would wait forever
+    await require('../core/wasm').load(); // a page may not compile it at first use
     const engine = require('../audio/engine');
     const { execute, audioFor } = require('./verbs');
     const job = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));

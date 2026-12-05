@@ -31,6 +31,8 @@ Windows 10/11 (64비트). [Releases](https://github.com/ytl001G/sori/releases/la
 필요한 것:
 - Windows 10/11 (64비트)
 - [Node.js](https://nodejs.org) 22.12 이상 (npm이 함께 깔려요)
+- [Rust](https://rustup.rs)와 WebAssembly 타깃 (`rustup target add wasm32-unknown-unknown`): 효과 · 해시 계산을
+  `npm start` · `npm test`가 WebAssembly로 빌드해요
 - [Git](https://git-scm.com) (또는 GitHub의 Code → Download ZIP)
 - 인터넷 연결: 처음 `npm install`과 처음 `npm start` 때만. 앱 자체는 인터넷을 쓰지 않아요
 - 디스크 약 600MB (라이브러리 약 230MB + 처음 켤 때 받는 Electron 약 360MB)

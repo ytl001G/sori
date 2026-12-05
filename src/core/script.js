@@ -215,5 +215,5 @@ const unit = (project) => (project.script ? '테이크' : '트랙');
 
 module.exports = {
   unit, toNum, pad, lineName, unescape, linesNow, starTake, isDone, nextTakeName, takeRef, withStar, editLine, addChars,
-  exportPick, takeView, unscript, decodeText, splitMemo, parseName, fromTxt, parseCsv, fromTable, number, merge,
+  exportPick, takeView, unscript, decodeText, fromTxt, parseCsv, fromTable, number, merge,
 };

@@ -62,4 +62,12 @@ async function newFolders(paths) {
   return [...out].sort((x, y) => y.length - x.length);
 }
 
-module.exports = { disk, use, exists, uniquePaths, newFolders };
+// a file or folder name Windows takes as it is: no reserved characters, no dots or spaces at the end (Windows drops
+// them, so '..' would be the parent folder), none of its device names (CON, NUL, COM1...: no folder can have one)
+const DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
+function safeName(s) {
+  const n = s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 80).replace(/[. ]+$/, '');
+  return DEVICE.test(n) ? '_' + n : n || '구간';
+}
+
+module.exports = { disk, use, exists, uniquePaths, newFolders, safeName };

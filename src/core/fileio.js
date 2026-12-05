@@ -6,6 +6,7 @@ const SC = require('./script');
 const AP = require('./audiopack');
 const PK = require('./parked');
 const { encodeWav, encodeMp3 } = require('./encoders');
+const { safeName } = require('./disk');
 
 // ---- .vproj: "VPRJ" | u32 version | u32 jsonLen | json | pad4 | float32 samples ----
 // v2 adds master, markers, bpm/beats/grid, track fx/view, clip gain/fades; v1 files still open.
@@ -293,7 +294,6 @@ function* loadSteps(bytes, opts = {}) {
 const loadProject = (bytes, opts) => AP.finish(loadSteps(bytes, opts));
 
 // a marker or line name as a file name (export); \ too: "a\b" must not become a subfolder
-const safeName = (s) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 80) || '구간';
 
 module.exports = { encodeWav, encodeMp3, saveProject, saveThin, prepack, loadProject, loadSteps, readHead, safeName,
   keep, unpacked: (p) => [...sourcesOf(p).values()].filter((s) => !packed.has(s)) }; // unpacked: what a save packs

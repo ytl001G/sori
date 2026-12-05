@@ -1,6 +1,10 @@
 // Pure DSP effects: fx(ch: Float32Array[], sr, params) -> Float32Array[] (new arrays, input untouched).
 // No DOM / AudioContext here so `npm test` runs them in Node.
 
+const WASM = require('./wasm');
+
+const STEP = 1 << 18; // samples per call into the WebAssembly module (a multiple of the noise reduction's hop)
+
 const dbToLin = (db) => Math.pow(10, db / 20);
 const copy = (ch) => ch.map((c) => c.slice());
 const map = (ch, f) => ch.map((c) => {
@@ -84,15 +88,22 @@ function biquad(type, f0, sr, { db = 0, q = 0.707 } = {}) {
   const [b0, b1, b2, a0, a1, a2] = BIQUAD[type]({ cs, al, A, sA });
   return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
 }
-function runBiquad(x, [b0, b1, b2, a1, a2]) {
-  const y = new Float32Array(x.length);
-  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  for (let i = 0; i < x.length; i++) {
-    const v = x[i], o = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = v; y2 = y1; y1 = o; y[i] = o;
-  }
+// filters in series over one channel: the loop is Rust (src-tauri/wasm/src/bq.rs), the same bits as the JS loop
+// it replaced (double filter memory, each stage's output stored as float32)
+function runBiquads(x, stages) {
+  const m = WASM.get(), y = new Float32Array(x.length), k = stages.length;
+  const mem = [Float64Array.from(stages.flat()), new Float64Array(4 * k), new Float32Array(Math.min(STEP, x.length))];
+  WASM.withMem(mem, (co, st, buf) => {
+    for (let at = 0; at < x.length; at += STEP) {
+      const part = x.subarray(at, at + STEP);
+      new Float32Array(m.memory.buffer, buf, part.length).set(part);
+      m.bq_run(buf, part.length, co, k, st);
+      y.set(new Float32Array(m.memory.buffer, buf, part.length), at);
+    }
+  });
   return y;
 }
+const runBiquad = (x, stage) => runBiquads(x, [stage]);
 // coefficient list for the EQ; also used by the EQ graph to draw the response
 function eqStages(sr, {
   lowcut = 0, low = 0, lowFreq = 120, mid = 0, midFreq = 1000, midQ = 0.9, high = 0, highFreq = 8000, highcut = 0,
@@ -107,7 +118,7 @@ function eqStages(sr, {
 }
 function eq(ch, sr, params) {
   const stages = eqStages(sr, params);
-  return ch.map((c) => stages.reduce((x, s) => runBiquad(x, s), c.slice()));
+  return ch.map((c) => runBiquads(c, stages));
 }
 // |H| of one biquad at angular frequency w
 function biquadMag([b0, b1, b2, a1, a2], w) {
@@ -173,96 +184,79 @@ function echo(ch, sr, { delayMs = 300, feedback = 40, wet = 50 }) {
 
 // ---- reverb: Freeverb (8 lowpass-feedback combs + 4 allpasses per channel) ----
 const COMBS = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], ALLPASS = [556, 441, 341, 225], SPREAD = 23;
+// the sample loop is Rust (src-tauri/wasm/src/rv.rs): the JS loop's steps and float32 stores, so the same bits, at
+// 1.3x to 3x the speed (long decays most)
 function reverb(ch, sr, { size = 60, decay = 60, wet = 30, bright = 50 }) {
   const scale = sr / 44100 * (0.5 + size / 100), fbk = 0.7 + 0.28 * decay / 100;
   const damp = 0.05 + 0.6 * (1 - bright / 100), w = wet / 100;
   const src = withTail(ch, sr, 1 + 5 * decay / 100), R = src[1] || src[0];
   const g = src[1] ? 1 : Math.SQRT1_2; // mono dry plays at -3 dB per side, like the track panner
-  const n = src[0].length, mono = new Float32Array(n);
-  for (let i = 0; i < n; i++) mono[i] = (src[0][i] + R[i]) * 0.5 * 0.015; // freeverb input gain
-  const out = [0, 1].map((side) => {
-    const acc = new Float32Array(n);
-    for (const len of COMBS) {
-      const L = Math.round((len + side * SPREAD) * scale), buf = new Float32Array(L);
-      let idx = 0, store = 0;
-      for (let i = 0; i < n; i++) {
-        const o = buf[idx];
-        store = o * (1 - damp) + store * damp;
-        buf[idx] = mono[i] + store * fbk;
-        acc[i] += o;
-        if (++idx >= L) idx = 0;
-      }
+  const n = src[0].length, out = [new Float32Array(n), new Float32Array(n)], m = WASM.get();
+  const lens = Uint32Array.from([0, 1].flatMap((side) =>
+    [...COMBS, ...ALLPASS].map((len) => Math.round((len + side * SPREAD) * scale))));
+  const p = Float64Array.of(fbk, damp, w, g * (1 - w * 0.5)), buf = () => new Float32Array(STEP);
+  WASM.withMem([lens, p, buf(), buf(), buf(), buf()], (pl, pp, a, b, oa, ob) => {
+    const h = m.rv_new(pl, pp), view = (at, k) => new Float32Array(m.memory.buffer, at, k);
+    for (let at = 0; at < n; at += STEP) {
+      const k = Math.min(STEP, n - at);
+      view(a, k).set(src[0].subarray(at, at + k)); view(b, k).set(R.subarray(at, at + k));
+      m.rv_push(h, a, b, k, oa, ob);
+      out[0].set(view(oa, k), at); out[1].set(view(ob, k), at);
     }
-    for (const len of ALLPASS) {
-      const L = Math.round((len + side * SPREAD) * scale), buf = new Float32Array(L);
-      let idx = 0;
-      for (let i = 0; i < n; i++) {
-        const b = buf[idx], v = acc[i];
-        acc[i] = -v + b;
-        buf[idx] = v + b * 0.5;
-        if (++idx >= L) idx = 0;
-      }
-    }
-    const dry = side ? R : src[0], y = new Float32Array(n), dg = g * (1 - w * 0.5);
-    for (let i = 0; i < n; i++) y[i] = dry[i] * dg + acc[i] * w * 3;
-    return y;
+    m.rv_free(h);
   });
   return trimTail(out, ch[0].length); // always stereo, even from mono input
 }
 
 // ---- noise reduction: spectral gating against a noise profile ----
-const N = 2048, HOP = 512;
+// 2048-sample Hann frames every 512, the gate, overlap-add: the loop is Rust (src-tauri/wasm/src/nr.rs through
+// wasm.js), a step-for-step port of the JS loop it replaced (fft.js included), so the result is the same bits at
+// about 1.7x the speed. The window and the FFT's trig table are made here: Math.cos / Math.sin are the engine's.
+const N = 2048, HOP = 512, K = N / 2 + 1;
 const HANN = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
-function stftFrames(x, onFrame) {
-  const FFT = require('fft.js'), f = new FFT(N);
-  const spec = f.createComplexArray(), res = f.createComplexArray(), frame = new Array(N);
-  const padded = new Float32Array(x.length + 2 * N); padded.set(x, N);
-  const out = new Float32Array(padded.length);
-  for (let s = 0; s + N <= padded.length; s += HOP) {
-    for (let i = 0; i < N; i++) frame[i] = padded[s + i] * HANN[i];
-    f.realTransform(spec, frame); f.completeSpectrum(spec);
-    if (onFrame(spec, s - N) === false) continue; // s - N: the frame's first sample in x
-    f.inverseTransform(res, spec);
-    for (let i = 0; i < N; i++) out[s + i] += res[2 * i] * HANN[i] / 1.5; // hann^2 at hop N/4 sums to 1.5
-  }
-  return out.subarray(N, N + x.length);
-}
+const TABLE = WASM.fftTable(N);
 // average magnitude of the frames fully inside the piece (zero-padded edge frames read too quiet); a piece shorter
-// than one frame uses them all
+// than one frame uses the padded ones
 function noiseProfile(ch) {
-  const mag = new Float64Array(N / 2 + 1); let frames = 0;
-  for (const c of ch) {
-    stftFrames(c, (spec, at) => {
-      if (c.length >= N && (at < 0 || at + N > c.length)) return false;
-      for (let k = 0; k <= N / 2; k++) mag[k] += Math.hypot(spec[2 * k], spec[2 * k + 1]);
-      frames++;
-      return false;
-    });
-  }
-  return Float32Array.from(mag, (m) => m / Math.max(1, frames));
+  const w = WASM.get(); let frames = 0;
+  return WASM.withMem([TABLE, HANN, new Float64Array(K), new Float32Array(STEP + N)], (t, h, mag, pin) => {
+    for (const c of ch) {
+      let x = c;
+      if (c.length < N) { x = new Float32Array(c.length + 2 * N); x.set(c, N); }
+      for (let at = 0, n; at + N <= x.length; at += n * HOP) {
+        const part = x.subarray(at, at + STEP + N - HOP);
+        new Float32Array(w.memory.buffer, pin, part.length).set(part);
+        frames += n = w.nr_profile(t, h, pin, part.length, mag);
+      }
+    }
+    return Float32Array.from(new Float64Array(w.memory.buffer, mag, K), (m) => m / Math.max(1, frames));
+  });
 }
+// a bin whose time-smoothed magnitude is over profile * sensitivity stays; the others drop by `reduction` dB, with
+// the gains smoothed across bins and in time (fast open, slower close)
 function noiseReduce(ch, sr, { profile, reduction = 12, sensitivity = 6 }) {
   if (!profile) throw new Error('잡음 프로필이 없어요');
-  const floor = dbToLin(-reduction), th = dbToLin(sensitivity), K = N / 2 + 1;
-  return ch.map((c) => {
-    const prev = new Float32Array(K).fill(1), g = new Float32Array(K), mag = new Float32Array(K);
-    const y = stftFrames(c, (spec) => {
-      // time-smoothed magnitude: random noise peaks rarely cross the gate (less "musical noise")
-      for (let k = 0; k < K; k++) mag[k] = 0.5 * mag[k] + 0.5 * Math.hypot(spec[2 * k], spec[2 * k + 1]);
-      for (let k = 0; k < K; k++) g[k] = mag[k] > profile[k] * th ? 1 : floor;
-      for (let k = 0; k < K; k++) {
-        const sm = 0.25 * g[Math.max(0, k - 1)] + 0.5 * g[k] + 0.25 * g[Math.min(K - 1, k + 1)];
-        const v = sm > prev[k] ? sm : prev[k] * 0.5 + sm * 0.5; // fast open, slower close
-        prev[k] = v;
-        spec[2 * k] *= v; spec[2 * k + 1] *= v;
-        if (k > 0 && k < N / 2) { spec[2 * (N - k)] *= v; spec[2 * (N - k) + 1] *= v; }
-      }
-    });
-    return Float32Array.from(y);
-  });
+  const w = WASM.get(), floor = dbToLin(-reduction), th = dbToLin(sensitivity);
+  const pr = Float64Array.from({ length: K }, (_, k) => profile[k]); // a missing bin is NaN: never opens
+  const mem = [TABLE, HANN, pr, new Float32Array(STEP), new Float32Array(STEP + N + HOP)];
+  return WASM.withMem(mem, (t, h, p, pin, pout) => ch.map((c) => {
+    const y = new Float32Array(c.length), k = w.nr_new(t, h, p, th, floor);
+    let made = 0;
+    const take = (n) => { // the module's finished samples; the last ones run past the channel's end
+      const m = Math.min(n, y.length - made);
+      y.set(new Float32Array(w.memory.buffer, pout, m), made); made += m;
+    };
+    for (let at = 0; at < c.length; at += STEP) {
+      const part = c.subarray(at, at + STEP);
+      new Float32Array(w.memory.buffer, pin, part.length).set(part);
+      take(w.nr_push(k, pin, part.length, pout));
+    }
+    take(w.nr_end(k, pout));
+    return y;
+  }));
 }
 
 module.exports = {
   gain, normalize, fadeIn, fadeOut, silence, reverse, tempo, pitch, eq, eqStages, biquadMag, compressor, echo, reverb,
-  echoTail, noiseProfile, noiseReduce, peak, dbToLin, biquad, runBiquad,
+  echoTail, noiseProfile, noiseReduce, peak, biquad, runBiquad, runBiquads, STEP,
 };

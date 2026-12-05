@@ -137,4 +137,4 @@ async function voiceEdit(tracks, targets, sr, rows, step = noStep, clean = null,
   return { clips, cuts, skipped: [...skipped], done: moved };
 }
 
-module.exports = { voiceEdit, cleanTake, quietLevels, ORDER };
+module.exports = { voiceEdit, cleanTake, quietLevels };

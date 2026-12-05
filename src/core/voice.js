@@ -5,6 +5,7 @@ const E = require('./edit');
 const FX = require('./effects');
 const P = require('./fxparams');
 const LD = require('./loudness');
+const WASM = require('./wasm');
 
 const LEVELS = ['low', 'mid', 'high'];
 const at = (level, list) => list[LEVELS.indexOf(level)];
@@ -80,22 +81,28 @@ function deessGain(eh, ef, amount) {
 }
 const lr = (type, c, freq, sr) => {
   const s = FX.biquad(type, freq, sr, { q: Math.SQRT1_2 });
-  return FX.runBiquad(FX.runBiquad(c, s), s);
+  return FX.runBiquads(c, [s, s]);
 };
+// the sample loop is Rust (src-tauri/wasm/src/de.rs), the JS loop's bits: it takes the gain with no ㅅ and with all
+// ㅅ from here and asks the engine's log10 / pow only in between
 function deess(ch, sr, { amount = 6, freq = 5000 }) {
-  const hi = ch.map((c) => lr('highpass', c, freq, sr)), lo = ch.map((c) => lr('lowpass', c, freq, sr));
-  const n = ch[0].length;
+  const hi = ch.map((c) => lr('highpass', c, freq, sr)), out = ch.map((c) => lr('lowpass', c, freq, sr));
+  const n = ch[0].length, k = ch.length, m = WASM.get(), S = FX.STEP;
   const ca = Math.exp(-1 / (sr * DEESS.attack / 1000)), cr = Math.exp(-1 / (sr * DEESS.release / 1000));
-  const out = ch.map(() => new Float32Array(n));
-  let eh = 0, ef = 0;
-  for (let i = 0; i < n; i++) {
-    let h = 0, x = 0;
-    for (let k = 0; k < ch.length; k++) { h = Math.max(h, Math.abs(hi[k][i])); x = Math.max(x, Math.abs(ch[k][i])); }
-    eh = h > eh ? ca * eh + (1 - ca) * h : cr * eh + (1 - cr) * h;
-    ef = x > ef ? ca * ef + (1 - ca) * x : cr * ef + (1 - cr) * x;
-    const g = deessGain(eh, ef, amount);
-    for (let k = 0; k < ch.length; k++) out[k][i] = lo[k][i] + g * hi[k][i];
-  }
+  const consts = Float64Array.of(ca, cr, 10 ** (DEESS.floor / 20), DEESS.start, DEESS.full - DEESS.start, amount,
+    10 ** (-amount * 0 / 20), 10 ** (-amount * 1 / 20));
+  const buf = () => new Float32Array(k * Math.min(S, n));
+  WASM.withMem([consts, new Float64Array(2), buf(), buf(), buf()], (pc, st, px, ph, pl) => {
+    for (let at = 0; at < n; at += S) {
+      const len = Math.min(S, n - at), view = (p, c) => new Float32Array(m.memory.buffer, p + 4 * c * len, len);
+      for (let c = 0; c < k; c++) {
+        view(px, c).set(ch[c].subarray(at, at + len)); view(ph, c).set(hi[c].subarray(at, at + len));
+        view(pl, c).set(out[c].subarray(at, at + len));
+      }
+      m.de_run(px, ph, pl, k, len, st, pc);
+      for (let c = 0; c < k; c++) out[c].set(view(pl, c), at);
+    }
+  });
   return out;
 }
 
@@ -105,7 +112,7 @@ const humFreqs = (sr, { freq, count }) => Array.from({ length: count }, (_, h) =
   .filter((f) => f < sr * 0.45);
 const hum = (ch, sr, p) => {
   const st = humFreqs(sr, p).map((f) => FX.biquad('notch', f, sr, { q: HUM_Q }));
-  return ch.map((c) => st.reduce((x, s) => FX.runBiquad(x, s), c.slice()));
+  return ch.map((c) => FX.runBiquads(c, st));
 };
 function goertzel(x, from, to, sr, f) {
   const c = 2 * Math.cos(2 * Math.PI * f / sr);
@@ -154,7 +161,11 @@ function gate(ch, sr, { sound, depth }) {
     v = want > v ? Math.min(want, v + up) : Math.max(want, v - down);
     g[i] = v;
   }
-  return ch.map((c) => c.map((x, i) => x * g[i]));
+  return ch.map((c) => {
+    const y = new Float32Array(n);
+    for (let i = 0; i < n; i++) y[i] = c[i] * g[i]; // a plain loop: a callback per sample is several times slower
+    return y;
+  });
 }
 
 // ---- the steps: (ch, sr, level) -> new audio of the same length, or null when it cannot measure ----
