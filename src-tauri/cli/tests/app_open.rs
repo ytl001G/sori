@@ -39,6 +39,7 @@ fn a_project_open_in_the_app_is_not_written() {
     let out = sori(&["track", "add", "p.vproj"]);
     let read_only = sori(&["info", "p.vproj"]);
     app.kill().unwrap();
+    let _ = app.wait();
     assert!(out.starts_with("{\"ok\":false,\"error\":\"NODE_ONLY\""), "{out}");
     assert!(read_only.starts_with("{\"ok\":true"), "info does not ask the app: {read_only}");
     assert!(std::fs::read(&p).unwrap() == fixture("project.vproj"), "the open project was written");
@@ -46,5 +47,6 @@ fn a_project_open_in_the_app_is_not_written() {
     let mut app = fake_app(&name, &dir.join("other.vproj").display().to_string());
     let out = sori(&["track", "add", "p.vproj"]);
     app.kill().unwrap();
+    let _ = app.wait();
     assert!(out.starts_with("{\"ok\":true"), "{out}");
 }

@@ -170,3 +170,31 @@ pub fn name(s: &str) -> Result<String, Fail> {
     }
     Ok(n)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// a file written by someone else since load is not overwritten; an untouched one saves
+    #[test]
+    fn save_refuses_a_file_changed_since_load() {
+        let dir = std::env::temp_dir().join(format!("sori-cli-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p.vproj");
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/gen/project.vproj");
+        std::fs::copy(&fixture, &file).unwrap();
+        let ctx = || {
+            let (p, made, stamp) = load(&file).unwrap();
+            Ctx { p, o: HashMap::new(), file: file.clone(), made, stamp: Some(stamp) }
+        };
+        let c = ctx();
+        let mut other = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+        std::io::Write::write_all(&mut other, b"x").unwrap();
+        drop(other);
+        let before = std::fs::read(&file).unwrap();
+        assert_eq!(save(&c).unwrap_err().code, "CHANGED");
+        assert!(std::fs::read(&file).unwrap() == before, "the changed file was written");
+        std::fs::copy(&fixture, &file).unwrap();
+        save(&ctx()).unwrap();
+    }
+}
