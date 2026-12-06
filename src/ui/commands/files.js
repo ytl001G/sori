@@ -1,4 +1,5 @@
-// Files: new project, 열기 (projects and audio), 저장, crash recovery from the autosave (commands/autosave.js).
+// Files: new project, 열기 (projects and audio), 저장, 자동 저장 (userData/autosave.vproj + .json, its sound in
+// userData/autosave/pool) and crash recovery from it, the toast for a write that keeps failing.
 const host = require('../host');
 const { disk, exists } = require('../../core/disk');
 const path = require('path');
@@ -13,13 +14,69 @@ const { named } = require('../tips');
 const { cmds, def, T, setClips, clearSel, curLine, setLine } = require('./core');
 const { afterEdit } = require('./play');
 const { dropRecording, stopFirst } = require('./record');
-const { autosavePaths, autosave, clearAutosave, retarget, writeFailed, writeOk } = require('./autosave');
 const { newTake, showLine } = require('./script');
 const { state, history, makeTrack, newProjectData, setDirty, trackById } = require('../../core/state');
 
 const AUDIO_EXT = ['wav', 'mp3', 'flac', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'webm'];
 const baseName = (p) => path.basename(p).replace(/\.[^.]+$/, '');
 const gone = (p) => D.toast('파일이 없어요 (옮겨졌거나 지워졌어요): ' + path.basename(p), 'error');
+
+// autosave/backup failures: one Korean toast per failure streak
+const failing = new Set();
+function writeCause(e) {
+  if (e && e.code === 'ENOSPC') return '디스크 공간이 부족해요. 필요 없는 파일을 지워 공간을 비워 주세요';
+  if (e && ['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) {
+    return '다른 프로그램이 파일을 쓰는 중이거나 권한이 없어요. 잠시 뒤 다시 되는지 보고, 안 되면 '
+      + named('save', '저장') + '해 두세요';
+  }
+  return `알 수 없는 문제예요. ${named('save', '저장')}해 두세요`;
+}
+function writeFailed(what, e) {
+  if (failing.has(what)) return;
+  failing.add(what);
+  D.toast(`${what}: ${writeCause(e)}`, 'error');
+}
+const writeOk = (what) => failing.delete(what);
+
+let userData = null;
+async function autosavePaths() {
+  if (!userData) userData = await host.invoke('user-data');
+  return { data: path.join(userData, 'autosave.vproj'), meta: path.join(userData, 'autosave.json'),
+    dir: path.join(userData, 'autosave') };
+}
+// the project without its sound; each sound goes to the autosave folder once (core/backup.js writeAutosave). The
+// folder stays while the app runs (the next autosave writes only new takes); a normal close empties it (main.js).
+// One at a time; a save that cleaned the project during the write removes the files again
+let autosaving = null;
+async function autosave() {
+  if (autosaving || !state.dirty || state.recording) return false;
+  autosaving = (async () => {
+    const f = await autosavePaths(), proj = state.project, filePath = state.filePath;
+    try {
+      await BK.writeAutosave(f.data, f.dir, IO.saveThin(proj));
+      // saved under another name meanwhile: the new path (this project's sound must not go back to the old file)
+      const now = state.project === proj ? state.filePath : filePath;
+      await disk().writeAtomic(f.meta, JSON.stringify({ filePath: now, time: Date.now() }));
+      writeOk('자동 저장하지 못했어요');
+    } catch (e) { writeFailed('자동 저장하지 못했어요', e); return false; } // the next interval tries again
+    // saved meanwhile, or another project opened (its path must never go with this one's sound): no autosave
+    if (!state.dirty || state.project !== proj) await clearAutosave();
+    return true;
+  })();
+  try { return await autosaving; } finally { autosaving = null; }
+}
+async function clearAutosave() {
+  const f = await autosavePaths();
+  for (const p of [f.data, f.meta]) await disk().rm(p).catch(() => {});
+}
+// a save that leaves the autosave in place (recording, an edit during the write): its meta names the file just saved
+async function retarget(p) {
+  const f = await autosavePaths();
+  try {
+    const meta = JSON.parse(await disk().readText(f.meta));
+    await disk().writeAtomic(f.meta, JSON.stringify({ ...meta, filePath: p }));
+  } catch { /* no autosave yet: the next one takes state.filePath */ }
+}
 
 // unsaved changes before 새로 만들기 / 열기 / 대본 넣기 / closing the window: [저장] [저장 안 함] [취소] in the app's own
 // window. true = go on (saved, or the user let the changes go); a 저장 that is cancelled or fails = stay.
@@ -263,6 +320,26 @@ async function askRecover(f, meta) {
     return false;
   }
 }
+
+// The window's X with unsaved changes (main.js askBeforeClose) and a .vproj double-clicked while Sori runs (main.js
+// second-instance) come from the user, from outside the page: they wait for a long job to end, close an open dialog
+// (Esc, one question at a time) and ask in the real window (`askUser`: a `live run --yes` answers D.ask meanwhile).
+// A long recording only in memory (이어 녹음 or its 나누기 window, state.holding) makes them wait: false
+const askUser = D.ask;
+async function userTurn() {
+  if (state.holding) {
+    D.toast(state.recording ? `이어 녹음 중이에요. ${named('contRecord', '이어 녹음')}으로 멈추고 나눈 뒤에 해 주세요`
+      : '긴 녹음 나누기 창에서 적용하거나 버린 뒤에 해 주세요');
+    return false;
+  }
+  while (D.isBusy()) await new Promise((r) => setTimeout(r, 100));
+  if (D.isModalOpen()) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  return true;
+}
+host.on('ask-close', async () => {
+  if ((await userTurn()) && (await confirmDiscard('닫으면', askUser))) host.send('close-now');
+});
+host.on('open-path', async (p) => (await userTurn()) && openProject(p, askUser));
 
 module.exports = {
   baseName, decodeAll, confirmDiscard, openProject, openRecent, loadProjectFile, importAudio, writeProject, autosave,

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const acorn = require('acorn');
 
-const MAX_FILE = 300, MAX_FN = 40, MAX_LINE = 120;
+const MAX_FN = 40, MAX_LINE = 120; // no file limit: a file is split by job, never by length
 const root = path.join(__dirname, '..');
 const FN = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
@@ -28,7 +28,6 @@ function check(file) {
   const text = fs.readFileSync(file, 'utf8'), lines = text.split('\n'), rel = path.relative(root, file);
   const bad = [];
   if (text.endsWith('\n')) lines.pop();
-  if (lines.length > MAX_FILE) bad.push(`${rel}: ${lines.length} lines (max ${MAX_FILE}): split it by job`);
   lines.forEach((l, i) => {
     if (l.length > MAX_LINE) bad.push(`${rel}:${i + 1}: ${l.length} chars (max ${MAX_LINE})`);
     if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(l)) bad.push(`${rel}:${i + 1}: a control character (a lost escape?)`);

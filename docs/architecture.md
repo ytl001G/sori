@@ -149,7 +149,7 @@ src/core/  (plain Node, no DOM / AudioContext)
                         wasm.alloc throws instead of writing there. WAV bytes stay JS (measured the same), as do
                         echo, fades and gain
   recspool.js           a recording in flight on disk (<userData>/recording: meta.json + a part of interleaved
-                        float32 every 10 s), read back after a crash (commands/recsafe.js asks at start, after the
+                        float32 every 10 s), read back after a crash (commands/record.js asks at start, after the
                         autosave question); cleared once the take is in the project. A take that could not be used
                         (이어 녹음's split window failed) is renamed to recording-kept-<ms>, which the next start
                         offers too; read() throws on an error other than a missing or cut-short meta.json, so the
@@ -218,11 +218,11 @@ src/ui/
                         base, layout, dialogs (menus, modal, toast), panels (mixer, effect panel), sheets, script
   app.js                entry: applies settings, wires views + keys, autosave timer, redraw loop (see Redraw below)
   commands/             every user action as a named command; menus/shortcuts/buttons call these. index.js re-exports
-                        the API; core.js = registry + shared selection helpers; one file per group: play, record,
-                        script, files, export, edit, nudge (clips moved by keys), tracks, effects, markers, view,
-                        voice (목소리 정리), backup
-                        (자동 백업 + 백업에서 열기), longrec (이어 녹음, N / Shift+N, 긴 녹음 나누기…, apply);
-                        outside.js = requests from main (the window's X, a .vproj opened while running);
+                        the API; core.js = registry + shared selection helpers; one file per group: play, record
+                        (+ its crash copy), script, files (+ 자동 저장, and requests from main: the window's X, a
+                        .vproj opened while running), export, edit (+ clips moved by keys), tracks, effects,
+                        markers, view, voice (목소리 정리), backup (자동 백업 + 백업에서 열기), longrec (이어 녹음,
+                        N / Shift+N, 긴 녹음 나누기…, apply);
                         take.js = sori live file commands; find.js = 찾기: core/find.js on the open project, going
                         to a hit (a line via goLine, a track / clip made current and scrolled into view, a clip or
                         marker sets the play position); the box and sori live find both call find()
@@ -251,7 +251,7 @@ src/ui/
   icons.js              replaces <i data-icon> with Phosphor SVGs
   tips.js               tooltips (data-tip) and sentences (named(), hints()) that name a key, from the command's
                         current keys: a key changed in 설정 > 단축키 shows everywhere
-test/standards.js       size limits (300 / 40 / 120), the stylesheets' design rules (tokens, 12px, spacing and radius
+test/standards.js       size limits (40-line functions, 120-char lines; files have none: split by job), the stylesheets' design rules (tokens, 12px, spacing and radius
                         steps: ui-guide), the same for canvas text and colors set in JS, no app key typed in Korean
                         text, spec.md's shortcut table = DEFAULT_KEYS; run first by npm test
 test/run.js             Node self-checks: runs test/unit/*.js in order (helpers.js = assert, fakes, CLI runner) — core,
@@ -349,7 +349,7 @@ recorded length into `marks` (the count-in / latency lead is cut from them on st
 hands the sound to the 나누기 window on a timer (a ↑/↓ that stopped it finishes first). `stopFirst` refuses while it
 runs (new / open / 대본 넣기 / close would lose a sound that exists nowhere else). From the start of 이어 녹음 until its
 window closes `state.holding` is true (`setHolding`): main is told the page is dirty, so the window's X asks, and
-`outside.js` refuses the X and a .vproj opened from outside with a toast instead of closing the window. 적용 is one
+`files.js` refuses the X and a .vproj opened from outside with a toast instead of closing the window. 적용 is one
 `history.commit()`: new takes on each planned line (`split.addTakes`; the current line through `project.tracks`).
 Pieces: sound is cut at every boundary first, then joined by the gap within a line only, so a piece next to a boundary
 keeps its 0.3 s margin, not the quiet up to the boundary. The window keeps its peaks on its own state (gone with it).
@@ -636,7 +636,7 @@ redo stack. A timeline or marker drag ends when the state changes under it (drag
 `sr`; paste converts to the project rate (OfflineAudioContext). Paste and 복제 in a script project make takes
 (newTake, ★ when the line has none).
 
-## Autosave + recovery (commands/autosave.js, commands/files.js, main.js)
+## Autosave + recovery (commands/files.js, main.js)
 Every `autosaveMin` minutes, if the project is dirty and not recording: `userData/autosave.vproj` (the
 project without its sound, `fileio.saveThin`) + `autosave.json` (`{ filePath, time }`), both written atomically
 (temp file + rename). The sound goes to `userData/autosave/pool/<sha1>.snd` (`backup.writeAutosave`, the same pool

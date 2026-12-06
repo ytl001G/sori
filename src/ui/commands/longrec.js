@@ -13,7 +13,7 @@ const { state, history, setHolding, sr, changed } = require('../../core/state');
 
 const R = () => require('./record'); // lazy: record.js requires this file on stop
 const ui = () => require('../split'); // lazy: the window requires dialogs, which load after commands
-const SAFE = () => require('./recsafe');
+const SP = require('../../core/recspool');
 const cont = () => R().recInfo() && R().recInfo().cont;
 
 // the lines pieces go to: the current one, then the list's lines after it in script order
@@ -70,10 +70,10 @@ async function review(ch, c, lead, lost = true) {
     await reviewIn(ch, c, lead, lost);
   } catch (e) {
     const keep = lost && !applied;
-    if (lost) { setHolding(false); if (keep) SAFE().aside(); else SAFE().clear(); }
+    if (lost) { setHolding(false); if (keep) SP.aside(); else SP.clear(); }
     return D.toast(`나누지 못했어요${keep ? ' — 녹음은 다음에 켤 때 되살릴 수 있어요' : ''}: ${e.message}`, 'error');
   }
-  if (lost) { setHolding(false); SAFE().clear(); }
+  if (lost) { setHolding(false); SP.clear(); }
 }
 async function reviewIn(ch, c, lead, lost) {
   const rate = sr(), len = ch[0].length;
