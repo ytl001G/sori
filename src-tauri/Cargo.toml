@@ -14,7 +14,7 @@ clone_on_ref_ptr = "deny"
 
 [package]
 name = "sori-app"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT"
 description = "Sori in a Tauri window: the same page and window.soriHost contract as the Electron shell"
@@ -38,6 +38,7 @@ getrandom = "0.3"
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"
+rusty-leveldb = "4.0.2"
 
 [profile.release.package.sori-wasm]
 opt-level = 3

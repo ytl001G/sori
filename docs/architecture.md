@@ -1,7 +1,8 @@
 # Architecture
 
 ## Stack
-- Electron 45 (Chromium + Node 22). The page has no Node (`nodeIntegration: false`, `contextIsolation: true`):
+- Shells: the installed app is Tauri (`src-tauri/`, sori-app.exe: Rust + the system WebView2), since 0.5.0; Electron 45
+  (Chromium + Node 22) stays for development (`npm start`, `npm run smoke`, the CLI's hidden window). The page has no Node (`nodeIntegration: false`, `contextIsolation: true`):
   `preload.js` hands it `window.soriHost` (IPC, zoom, dropped file paths, argv, the disk calls of core/disk.js run in
   main), and `src/ui/host.js` is the screen's only user of it, so a later host (Tauri: same screen in WebView2, Rust in
   place of main.js) hands in the same shape. Never load remote URLs. The page's stand-ins for Node: core/disk.js
@@ -20,19 +21,19 @@
 ## Dependencies (why each exists)
 | Package | Why |
 |---|---|
-| `electron`, `electron-builder` (dev) | app runtime, Windows installer |
+| `electron`, `electron-builder` (dev) | development shell (`npm start`, smoke, the CLI's hidden window); `npm run dist:electron` still builds the old installer for comparison |
 | `esbuild` (dev) | bundles the screen into one file: a page without Node (Tauri's WebView2) cannot `require` source files; packages stay external, so the LGPL ones (soundtouchjs, lamejs) remain separate replaceable files |
-| `@tauri-apps/cli` (dev) | the Tauri command line, for the planned move from Electron to Tauri (same screen in WebView2, a Rust shell in place of main.js: a far smaller installer): builds and runs `src-tauri/` (`npm run start:tauri`, `smoke:tauri`); Electron stays the release shell |
+| `@tauri-apps/cli` (dev) | the Tauri command line: builds and runs `src-tauri/` (`npm run start:tauri`, `smoke:tauri`) and builds the installer (`npm run dist`: NSIS, current user, Korean). The release shell since 0.5.0: installer 5 MB instead of 123 MB, about a third less memory on the same smoke run |
 | `@breezystack/lamejs` | MP3 encoding (Chromium cannot encode MP3). Required by file path `dist/lamejs.js` (ESM via require(esm)); the CJS entry exports nothing and "exports" blocks the subpath |
 | `soundtouchjs` | tempo change without pitch change and vice versa (WSOLA + rate transposer) |
 | `realfft` + `rustfft` in `src-tauri/wasm` (shipped, as WebAssembly) | FFT for noise reduction and the spectrogram view: real-input transforms (half the work of the complex ones the old fft.js port did) with rustfft's WebAssembly SIMD code (feature `wasm_simd`; `src-tauri/.cargo/config.toml` turns on `simd128` for the wasm32 target, which every engine Sori runs on has had since 2021). Noise reduction 2.7x faster than the fft.js port, the result at most 3e-8 from it (-150 dB). Their own crates (num-complex, num-traits, num-integer, primal-check, strength_reduce, transpose) come along; all MIT (or MIT/Apache-2.0, used under MIT), texts in `licenses/` |
 | `read-excel-file` | reads the first sheet of an .xlsx script (대본 녹음 모드, app and `sori script`, via core/scriptfile.js) as rows; MIT, small (fflate + saxen). `readSheet()` from `read-excel-file/node`. The npm `xlsx` package was skipped: its npm release has open advisories (prototype pollution, ReDoS) |
 | `@phosphor-icons/core` | icon SVGs (UI UX Pro Max icon pick), inlined at startup |
 | `pretendard` | bundled UI font (Inter-based with Hangul), offline |
-| crates of `src-tauri/core` (Rust, not shipped yet) | `serde` + `serde_json` (`preserve_order`: effect settings keep their key order when saved again; `float_roundtrip`: numbers read back exactly), `sha1_smol` (the blobs' sha1, no dependencies); reasons and licenses in `src-tauri/core/README.md` |
-| crates of the Tauri shell `src-tauri/` (sori-app, not shipped yet) | `tauri` + `tauri-build` (the shell; feature `devtools`: 개발자 도구 as in Electron), `tauri-plugin-dialog` (open/save dialogs with Electron's options), `tauri-plugin-single-instance` (one window per user, a second start hands over its .vproj), `webview2-com` + `windows` + `windows-core` (WebView2 calls Tauri has no API for: mic permission, crashed page, mute, no browser context menu; the pipe's FlushFileBuffers; versions pinned to wry's), `tokio` (`net`: the named pipe of sori live; `process`: the CLI child in smoke runs; already Tauri's runtime), `getrandom` (the live pipe's unguessable name), `serde` + `serde_json`. Licenses in THIRD_PARTY_NOTICES.md |
+| crates of `src-tauri/core` (Rust, in the app since 0.5.0) | `serde` + `serde_json` (`preserve_order`: effect settings keep their key order when saved again; `float_roundtrip`: numbers read back exactly), `sha1_smol` (the blobs' sha1, no dependencies); reasons and licenses in `src-tauri/core/README.md` |
+| crates of the Tauri shell `src-tauri/` (sori-app, shipped since 0.5.0) | `tauri` + `tauri-build` (the shell; feature `devtools`: 개발자 도구 as in Electron), `tauri-plugin-dialog` (open/save dialogs with Electron's options), `tauri-plugin-single-instance` (one window per user, a second start hands over its .vproj), `webview2-com` + `windows` + `windows-core` (WebView2 calls Tauri has no API for: mic permission, crashed page, mute, no browser context menu; the pipe's FlushFileBuffers; versions pinned to wry's), `tokio` (`net`: the named pipe of sori live; `process`: the CLI child in smoke runs; already Tauri's runtime), `getrandom` (the live pipe's unguessable name), `serde` + `serde_json`, `rusty-leveldb` (reads the 0.4 Electron build's settings from its Chromium localStorage, a LevelDB folder, once, on a copy: oldsettings.rs; pure Rust, MIT). Licenses in THIRD_PARTY_NOTICES.md; the full texts of every crate in `licenses/rust-crates.txt`, made by `src-tauri/notices.js` (npm test fails when it is out of date) |
 | `sha1_smol` in `src-tauri/wasm` (shipped, as WebAssembly inside build/app.js and build/worker.js) | the screen's SHA-1: about 4x the plain-JS one it replaced (200 MB: 0.6 s vs 2.6 s), the same crate sori-core hashes with; no wasm-bindgen (plain C exports). Building needs cargo and `rustup target add wasm32-unknown-unknown` (bundle.js runs it; npm test runs `bundle.js --wasm`) |
-| crates of `src-tauri/cli` (Rust, not shipped yet) | none new: `sori-core` (path) and `serde_json` (already in sori-core; the answers are built as JSON with the same key order). The argument parser is a hand port of `src/core/args.js` (the same error messages; clap would word them its own way) |
+| crates of `src-tauri/cli` (Rust, not shipped yet: the CLI still runs on Node) | none new: `sori-core` (path) and `serde_json` (already in sori-core; the answers are built as JSON with the same key order). The argument parser is a hand port of `src/core/args.js` (the same error messages; clap would word them its own way) |
 
 The AI command line (`src/cli`) adds no package: argument parsing, the pipe (`net`) and the hidden window
 (`child_process` + the Electron binary already installed) are all built in.
@@ -53,8 +54,7 @@ main.js                 Electron main: window, single instance, dialogs + user-d
                         sori live pipe -> window; --cli=<dir>: hidden window for one CLI job (no lock, temp userData);
                         a .vproj argument (double-click): `start-file` (asked once after crash recovery) or
                         `open-path` to the running window (second-instance) -> openProject
-src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ and cli/; Electron stays the release
-                        shell): the same page (build/web, embedded in the exe) and the same window.soriHost as
+src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ and cli/; the installed app since 0.5.0): the same page (build/web, embedded in the exe) and the same window.soriHost as
                         preload.js + main.js. host.js (init script) builds soriHost on Tauri's invoke and events;
                         src/main.rs host_invoke / host_send (the channels of the contract), shell.rs (close guard,
                         start file + second start, data folder %APPDATA%\Sori as Electron's userData, smoke doors),
@@ -70,8 +70,14 @@ src-tauri/              Tauri shell (crate sori-app; Cargo workspace with core/ 
                         window stack, never activated (WS_EX_NOACTIVATE; SORI_SHOW=1 shows it); capture: CapturePreview.
                         SORI_DESKTOP=<virtual desktop GUID>: a normal run's window moves itself to that desktop
                         before it shows (checks with a real window away from the desktop in use). Events to the page
-                        always carry an args array (host.js spreads it)
-src-tauri/core/         Rust crate sori-core (Tauri move, step 2; the app does not use it yet): audiopack, WAV
+                        always carry an args array (host.js spreads it). oldsettings.rs: while this WebView2 has no
+                        settings, the start script seeds sori-settings / sori-theme from the Electron build's
+                        localStorage (key `_file://` + bytes 0, 1 + the name; value byte 0 = UTF-16LE, 1 = Latin-1).
+                        LGPL files (lamejs, soundtouch) are served from lgpl\ in the install folder, not the exe, so
+                        they stay replaceable. installer-hooks.nsh: before installing, runs the 0.4 Electron
+                        uninstaller silently (it keeps %APPDATA%\Sori), aborting the install if that fails.
+                        notices.js: licenses/rust-crates.txt and licenses/npm-packages.txt
+src-tauri/core/         Rust crate sori-core (used by the app: live pipe, safe writes): audiopack, WAV
                         export/read and .vproj load/save giving the same bytes as src/core (parity tests against
                         fixtures made by the JS modules: tests/fixtures/make.js; check.js opens Rust's files in JS)
 src-tauri/wasm/         crate sori-wasm: the Rust kernels as one WebAssembly module (core/wasm.js), built by bundle.js
@@ -255,7 +261,7 @@ test/standards.js       no stray control characters, the stylesheets' design rul
                         text, spec.md's shortcut table = DEFAULT_KEYS; run first by npm test
 test/run.js             Node self-checks: runs test/unit/*.js in order (helpers.js = assert, fakes, CLI runner) — core,
                         worklet math (vm sandbox), CLI commands and pipe
-test/smoke.js           scripted end-to-end run inside Electron (npm run smoke); shipped in the installer. Runs the steps
+test/smoke.js           scripted end-to-end run inside Electron (npm run smoke) or the Tauri app (`sori-app.exe --smoke`, npm run smoke:tauri); in the page bundle, so the installed app can run it. Runs the steps
                         in test/smoke/<group>.js in order on one app session; kit.js = stubs + helpers. Speed only
                         (perf.js): SORI_PERF=<a .vproj copy>, SORI_DISK=<a big file>, SORI_FX60=<minutes> (한 번에
                         깔끔하게 on a made-up stereo take: time, heap and the result's sha1, to compare the two shells)

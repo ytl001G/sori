@@ -22,8 +22,9 @@
 
 ## 설치
 
-Windows 10/11 (64비트). [Releases](https://github.com/ytl001G/sori/releases/latest)에서 `Sori.Setup.<버전>.exe`를 받아
-실행하세요. 설치 파일에 코드 서명이 없어서 처음 실행할 때 Windows가 'Windows의 PC 보호' 창을 띄울 수 있어요. 그러면
+Windows 10/11 (64비트). [Releases](https://github.com/ytl001G/sori/releases/latest)에서 `Sori_<버전>_x64-setup.exe`를 받아
+실행하세요. 화면은 Windows에 들어 있는 Microsoft Edge WebView2로 그려요: Windows 11에는 이미 있고, 없는 PC에서는 설치
+파일이 받아서 깔아요 (인터넷 필요). 0.4 이하가 깔려 있으면 설치하면서 지우고 설정 · 최근 파일을 그대로 가져와요. 설치 파일에 코드 서명이 없어서 처음 실행할 때 Windows가 'Windows의 PC 보호' 창을 띄울 수 있어요. 그러면
 **추가 정보 → 실행**을 누르세요.
 
 ## 소스에서 실행
@@ -44,7 +45,7 @@ npm install
 npm start          # 앱 실행 (처음 한 번은 Electron을 받느라 조금 걸려요)
 npm test           # 편집 · 효과 · 파일 형식 자체 검사 (Node만)
 npm run smoke      # 앱을 띄워 가져오기 → 편집 → 효과 → 내보내기 → 저장까지 자동으로 확인
-npm run dist       # Windows 설치 파일을 dist/에 만들기 (처음엔 만드는 도구를 받느라 인터넷 필요)
+npm run dist       # Windows 설치 파일을 src-tauri/target/release/bundle/nsis/에 만들기 (Rust 필요, 처음엔 인터넷 필요)
 ```
 
 ## AI용 명령줄

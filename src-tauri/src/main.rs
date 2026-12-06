@@ -6,6 +6,7 @@
 mod dialog;
 mod disk;
 mod live;
+mod oldsettings;
 mod shared;
 mod shell;
 mod webview;

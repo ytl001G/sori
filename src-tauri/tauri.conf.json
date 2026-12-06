@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Sori",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "local.sori.editor",
   "build": {
     "beforeDevCommand": "node bundle.js",
@@ -11,12 +11,40 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/icon.ico"],
-    "fileAssociations": [{ "ext": ["vproj"], "name": "Sori Project" }]
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "vproj"
+        ],
+        "name": "Sori Project"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer-hooks.nsh",
+        "languages": [
+          "Korean"
+        ],
+        "installMode": "currentUser"
+      }
+    },
+    "resources": {
+      "../build/lgpl/": "lgpl/",
+      "../LICENSE": "LICENSE.txt",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../licenses/": "licenses/"
+    }
   }
 }

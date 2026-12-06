@@ -21,8 +21,13 @@ const FAKE_MIC: &str = " --use-fake-device-for-media-stream --use-fake-ui-for-me
 
 pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let sh = app.state::<Shell>();
+    // the Electron build's settings, while this side has none (a smoke run's data folder has no Electron storage)
+    let seed = match sh.smoke {
+        true => String::new(),
+        false => crate::oldsettings::seed(&sh.data),
+    };
     let script = format!(
-        "window.__SORI_BOOT = {};\n{}",
+        "{seed}window.__SORI_BOOT = {};\n{}",
         sh.boot(),
         include_str!("../host.js")
     );
@@ -38,7 +43,25 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             crate::shell::hidden_scale()
         );
     }
+    // the LGPL libraries come from their own files in the install folder (lgpl\, bundle.resources), not from the copy
+    // built into the exe, so a user can replace them (LGPL-3.0, THIRD_PARTY_NOTICES.md); the page and its workers ask
+    // for build/lgpl/ as before. A file that is not there (a dev build): the built-in copy
+    let lgpl = app.path().resource_dir().ok().map(|d| d.join("lgpl"));
     let mut b = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("src/ui/index.html".into()))
+        .on_web_resource_request(move |req, res| {
+            let (Some(dir), Some(name)) = (&lgpl, req.uri().path().strip_prefix("/build/lgpl/"))
+            else {
+                return;
+            };
+            if !matches!(name, "lamejs.js" | "soundtouch.js") {
+                return;
+            }
+            if let Ok(bytes) = std::fs::read(dir.join(name)) {
+                res.headers_mut()
+                    .insert(tauri::http::header::CONTENT_LENGTH, bytes.len().into());
+                *res.body_mut() = bytes.into();
+            }
+        })
         .title("Sori")
         .background_color(Color(0x0F, 0x17, 0x2A, 255))
         .initialization_script(script)

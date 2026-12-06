@@ -1,11 +1,17 @@
 # Third-party notices
 
 Sori itself is under the MIT License (`LICENSE`). It ships these libraries unmodified, each under its own license.
-Most license texts come with each package (`node_modules/<package>/`, inside the installed app's `resources/app.asar`);
-the ones a package does not ship are in `licenses/` (also inside `app.asar`): the LGPL-3.0 and GPL-3.0 texts for lamejs,
-whose own LICENSE file is only the LAME FAQ, the MIT text of worker-f, and the texts of the Rust crates compiled
-into `build/sori.wasm` (inside `build/app.js` and `build/worker.js`): sha1_smol's BSD-3-Clause and the FFT crates' MIT
-(those offered under MIT or Apache-2.0 are used under MIT).
+Their license texts are in `licenses/`, which the installer puts next to the app (`sori-app.exe`), with this file:
+- `licenses/npm-packages.txt`: each npm package built into the screen (`build/app.js`, `build/worker.js`, the icons
+  and the font, all inside the exe; lamejs and soundtouchjs as their own files in `lgpl\`), from the package's own
+  files. lamejs's own LICENSE is only the LAME FAQ: the LGPL-3.0 and GPL-3.0 texts are `licenses/LGPL-3.0.txt` and
+  `licenses/GPL-3.0.txt`; worker-f ships none: `licenses/worker-f-MIT.txt`.
+- `licenses/rust-crates.txt`: every Rust crate compiled into the app, from the crates' own files.
+  `node src-tauri/notices.js` makes both files from the dependencies as they are, and `npm test` fails when either
+  is out of date.
+- The Rust crates compiled into `build/sori.wasm` (inside `build/app.js` and `build/worker.js`): sha1_smol's
+  BSD-3-Clause and the FFT crates' MIT (those offered under MIT or Apache-2.0 are used under MIT), one file each.
+- `licenses/WebView2-SDK-BSD-3-Clause.txt`: Microsoft's WebView2 loader, linked into the exe.
 
 | Library | Used for | License | Copyright | Source |
 |---|---|---|---|---|
@@ -27,17 +33,20 @@ into `build/sori.wasm` (inside `build/app.js` and `build/worker.js`): sha1_smol'
 | @phosphor-icons/core 2.1.1 | icons | MIT | Copyright (c) 2023 Phosphor Icons | https://github.com/phosphor-icons/phosphor-core |
 | Pretendard 1.3.9 | UI font | SIL Open Font License 1.1 (`node_modules/pretendard/dist/LICENSE.txt`) | Copyright (c) 2021, Kil Hyung-jin | https://github.com/orioncactus/pretendard |
 | fdlibm (e_pow.c, as in V8's ieee754.cc) | `src-tauri/cli/src/pow.rs`: dB to gain with the same bits as the JS app | permissive notice kept in the file ("Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved") | Copyright (C) 2004 by Sun Microsystems, Inc. | https://www.netlib.org/fdlibm/ |
-| Electron | the app shell | MIT (Chromium and others: `LICENSES.chromium.html` next to `Sori.exe`) | GitHub Inc. and contributors | https://github.com/electron/electron |
-| Tauri 2.13 (tauri, tauri-runtime-wry, tauri-utils, wry, tao) | the Tauri shell (`src-tauri/`, not released yet) | MIT OR Apache-2.0 (tao: Apache-2.0) | The Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/tauri |
+| Electron | development only (`npm start`, the smoke run, the command line's hidden window in a source checkout); not in the installed app since 0.5.0 | MIT | GitHub Inc. and contributors | https://github.com/electron/electron |
+| Tauri 2.13 (tauri, tauri-runtime-wry, tauri-utils, wry, tao) | the app shell (`src-tauri/`) | MIT OR Apache-2.0 (tao: Apache-2.0) | The Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/tauri |
 | tauri-plugin-dialog 2.9, tauri-plugin-single-instance 2.5 | Tauri shell: file dialogs, one window per user | MIT OR Apache-2.0 | The Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/plugins-workspace |
 | webview2-com 0.39, windows 0.62 | Tauri shell: WebView2 settings (mic permission, crashed page), the live pipe's flush | MIT OR Apache-2.0 | webview2-com: Bill Avery and contributors; windows: Copyright (c) Microsoft Corporation | https://github.com/wravery/webview2-rs, https://github.com/microsoft/windows-rs |
 | tokio 1.54 | Tauri shell: the live pipe, the CLI child in smoke runs | MIT | Copyright (c) Tokio Contributors | https://github.com/tokio-rs/tokio |
 | serde, serde_json, getrandom | Tauri shell: messages to the page, the live pipe's random name | MIT OR Apache-2.0 | serde: Erick Tryzelaar, David Tolnay; getrandom: The Rand Project Developers | https://github.com/serde-rs, https://github.com/rust-random/getrandom |
-| Other crates in the Tauri build (`cargo tree -p sori-app -e normal` in `src-tauri/`) | used by the crates above | mostly MIT OR Apache-2.0; also MPL-2.0 (cssparser, selectors, dtoa-short, option-ext: unmodified, source at crates.io), Unicode-3.0 (icu_*, zerovec and friends), Zlib (foldhash), BSD-3-Clause (brotli-decompressor, alloc-no-stdlib, sha1_smol) | their authors (each crate's license file) | https://crates.io |
+| rusty-leveldb 4.0 | Tauri shell: the 0.4 (Electron) build's settings read once at the first start | MIT | Copyright (c) 2016 Lewin Bormann | https://github.com/dermesser/leveldb-rs |
+| Microsoft WebView2 SDK 1.0.3650.58 (WebView2LoaderStatic.lib, through webview2-com-sys) | finding the system's WebView2 | BSD-3-Clause style (`licenses/WebView2-SDK-BSD-3-Clause.txt`) | Copyright (C) Microsoft Corporation | https://www.nuget.org/packages/Microsoft.Web.WebView2 |
+| Other crates in the app (all listed in `licenses/rust-crates.txt`) | used by the crates above | mostly MIT OR Apache-2.0; also MPL-2.0 (cssparser, selectors, dtoa-short, option-ext: unmodified, source at crates.io), Unicode-3.0 (icu_*, zerovec and friends), Zlib (foldhash), BSD-3-Clause (brotli-decompressor, alloc-no-stdlib, sha1_smol) | their authors (each crate's license file) | https://crates.io |
 
 ## LGPL libraries (lamejs, soundtouchjs)
 
 They are used as separate, unmodified JavaScript files, loaded at run time. You may replace them with your own
-build of the same library: in a source checkout, change the package in `node_modules/`; in the installed app, unpack
-`resources/app.asar` (`npx @electron/asar extract app.asar app`), replace the file under `node_modules/`, and pack it
-again. Their source code is at the links above.
+build of the same library: in the installed app, replace `lgpl\lamejs.js` or `lgpl\soundtouch.js` in the install
+folder (the app reads those files from disk at each start, `src-tauri/src/webview.rs`); in a source checkout, change
+the package in `node_modules/` (`node bundle.js` copies it to `build/lgpl/`). Their source code is at the links
+above.

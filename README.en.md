@@ -23,8 +23,10 @@ shortcuts and only the features that matter. It has a **script recording mode** 
 
 ## Install
 
-Windows 10/11 (64-bit). Download `Sori.Setup.<version>.exe` from
-[Releases](https://github.com/ytl001G/sori/releases/latest) and run it. The installer is not code-signed, so on the
+Windows 10/11 (64-bit). Download `Sori_<version>_x64-setup.exe` from
+[Releases](https://github.com/ytl001G/sori/releases/latest) and run it. The screen is drawn by Microsoft Edge WebView2,
+which is part of Windows 11; on a PC without it the installer downloads it (needs the internet). An installed 0.4 or
+older is removed during the install, and its settings and recent files carry over. The installer is not code-signed, so on the
 first run Windows may show "Windows protected your PC": click **More info → Run anyway**.
 
 ## Run from source
@@ -43,7 +45,7 @@ npm install
 npm start          # run the app (the first start downloads Electron, so it takes a moment)
 npm test           # self-checks for editing, effects and file formats (Node only)
 npm run smoke      # starts the app and checks import → edit → effects → export → save
-npm run dist       # build the Windows installer into dist/ (the first build downloads its tools)
+npm run dist       # build the Windows installer into src-tauri/target/release/bundle/nsis/ (needs Rust; the first build downloads its tools)
 ```
 
 ## CLI for AIs
