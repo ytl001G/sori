@@ -41,9 +41,6 @@ function trackNames(o, p) {
 }
 const PATHS = new Set(['project', 'out', 'files', 'file']); // positionals resolved against the caller's folder
 
-// the command argv starts with (longest name first), or null
-const verbOf = (argv) => [3, 2, 1].map((k) => VERBS.find((v) => v.name === argv.slice(0, k).join(' '))).find(Boolean)
-  || null;
 // a mistyped command -> the closest name with as many words (`more`: other names, e.g. the live ones). A name is
 // compared without its "live ": sori state (live left out) -> "live state"; a file command comes first
 function guess(argv, more = []) {
@@ -58,7 +55,8 @@ function guess(argv, more = []) {
 // live: `sori live <command>` names no <project> (it is the one open in the app), so an empty one stands in; `more`:
 // the live commands, for the guess at a mistyped one.
 function parse(argv, live = false, more = []) {
-  const verb = verbOf(argv);
+  // the command argv starts with (longest name first)
+  const verb = [3, 2, 1].map((k) => VERBS.find((v) => v.name === argv.slice(0, k).join(' '))).find(Boolean);
   if (!verb) {
     const g = guess(argv, more), hint = g ? `; did you mean "${g}"?` : '';
     fail('UNKNOWN_COMMAND', `unknown command "${argv.slice(0, 2).join(' ')}"${hint} Run sori --help (or sori help `

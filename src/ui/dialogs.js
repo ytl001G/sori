@@ -99,14 +99,6 @@ function form() {
   f.setAll = (patch) => { for (const [k, v] of Object.entries(patch)) if (f.setters[k]) f.setters[k](v); };
   return f;
 }
-function presetRow(presets, fm) {
-  const row = el('div', { className: 'field' });
-  const sel = el('select', { id: 'dlg-preset', className: 'preset' }, el('option', { value: '', textContent: '직접 조절' }),
-    ...presets.map((p, i) => el('option', { value: String(i), textContent: p.name })));
-  sel.onchange = () => { const p = presets[+sel.value]; if (p) fm.setAll(p.values); };
-  row.append(el('label', { htmlFor: 'dlg-preset', textContent: '프리셋' }), sel);
-  return row;
-}
 // one of the options, or (multi) any of them: the value is the list of pressed ones
 function choiceInput(f, id, fm) {
   const box = el('div', { className: 'choices', id });
@@ -125,12 +117,6 @@ function choiceInput(f, id, fm) {
   sync();
   return box;
 }
-function textInput(f, id, fm) {
-  const inp = el('input', { type: 'text', id, value: f.value || '', className: 'text', maxLength: f.maxLength || 100,
-    spellcheck: false });
-  inp.oninput = () => { fm.values[f.key] = inp.value; };
-  return inp;
-}
 // slider + number box, kept in step; double click on the slider: the value the dialog opened with
 function rangeInput(f, id, fm) {
   const range = el('input', { type: 'range', id, min: f.min, max: f.max, step: f.step, value: f.value });
@@ -148,25 +134,17 @@ function fieldRow(f, i, fm) {
   fm.values[f.key] = f.multi ? [...f.value] : f.value;
   row.append(el('label', { htmlFor: id, textContent: f.label }));
   if (f.options) row.append(choiceInput(f, id, fm));
-  else if (f.text) row.append(textInput(f, id, fm));
-  else row.append(...rangeInput(f, id, fm));
+  else if (f.text) {
+    const inp = el('input', { type: 'text', id, value: f.value || '', className: 'text', maxLength: f.maxLength || 100,
+      spellcheck: false });
+    inp.oninput = () => { fm.values[f.key] = inp.value; };
+    row.append(inp);
+  } else row.append(...rangeInput(f, id, fm));
   if (f.when) { // shown only while another field has that value
     const show = () => { row.hidden = fm.values[f.when[0]] !== f.when[1]; };
     fm.listeners.push(show); show();
   }
   return row;
-}
-function footer(onPreview, okLabel, fm) {
-  const foot = el('div', { className: 'foot' });
-  if (onPreview) {
-    const p = el('button', { className: 'btn', type: 'button', textContent: '미리듣기' });
-    p.onclick = () => onPreview({ ...fm.values });
-    foot.append(p);
-  }
-  const cancel = el('button', { className: 'btn', type: 'button', textContent: '취소' });
-  const ok = el('button', { className: 'btn primary', type: 'button', textContent: okLabel });
-  foot.append(el('div', { className: 'spacer' }), cancel, ok);
-  return { foot, cancel, ok };
 }
 
 // fields: [{ key, label, min, max, step, value, unit }] | { key, label, options:[{value,label}], value } | { key,
@@ -179,11 +157,25 @@ function modal({ title, note, fields = [], presets, okLabel = '적용', onPrevie
     const fm = form(), dlg = dialogBox('dialog', 'dlg-title');
     dlg.append(el('h2', { id: 'dlg-title', textContent: title }));
     if (note) dlg.append(el('div', { className: 'note', textContent: note }));
-    if (presets && presets.length) dlg.append(presetRow(presets, fm));
+    if (presets && presets.length) {
+      const sel = el('select', { id: 'dlg-preset', className: 'preset' }, el('option', { value: '', textContent: '직접 조절' }),
+        ...presets.map((p, i) => el('option', { value: String(i), textContent: p.name })));
+      sel.onchange = () => { const p = presets[+sel.value]; if (p) fm.setAll(p.values); };
+      dlg.append(el('div', { className: 'field' }, el('label', { htmlFor: 'dlg-preset', textContent: '프리셋' }), sel));
+    }
     const extraBox = extra ? el('div', { className: 'extra' }) : null;
     if (extraBox) dlg.append(extraBox);
     fields.forEach((f, i) => dlg.append(fieldRow(f, i, fm)));
-    const { foot, cancel, ok } = footer(onPreview, okLabel, fm);
+    // footer: [미리듣기] … [취소] [적용]
+    const foot = el('div', { className: 'foot' });
+    if (onPreview) {
+      const p = el('button', { className: 'btn', type: 'button', textContent: '미리듣기' });
+      p.onclick = () => onPreview({ ...fm.values });
+      foot.append(p);
+    }
+    const cancel = el('button', { className: 'btn', type: 'button', textContent: '취소' });
+    const ok = el('button', { className: 'btn primary', type: 'button', textContent: okLabel });
+    foot.append(el('div', { className: 'spacer' }), cancel, ok);
     dlg.append(foot);
     const close = openLayer(dlg, resolve, {
       onClose,

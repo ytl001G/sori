@@ -17,18 +17,6 @@ function deviceSelect(list, cur, deflabel, prefix) {
   sel.setAttribute('aria-label', prefix);
   return sel;
 }
-// without mic permission the device names are hidden: asking once shows them
-function revealButton(rerender) {
-  const b = button('장치 이름 보기');
-  b.onclick = async () => {
-    try {
-      const st = await navigator.mediaDevices.getUserMedia({ audio: true });
-      st.getTracks().forEach((t) => t.stop());
-    } catch { D.toast('마이크 권한이 없어요. Windows 설정 > 개인 정보 > 마이크를 확인하세요', 'error'); }
-    rerender();
-  };
-  return b;
-}
 
 // the input test: a level bar fed from the mic until stopped
 function inputTest() {
@@ -102,8 +90,17 @@ function fillDevices(devs, mic, out, test, rerender) {
     S.set({ outputId: outSel.value });
     if (!(await engine.setSink(outSel.value))) D.toast('이 장치로 바꿀 수 없어요. 기본 스피커를 써요', 'error');
   };
-  mic.replaceChildren(micSel, ...(named ? [] : [revealButton(rerender)]));
-  if (!named) {
+  mic.replaceChildren(micSel);
+  if (!named) { // without mic permission the device names are hidden: asking once shows them
+    const reveal = button('장치 이름 보기');
+    reveal.onclick = async () => {
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+        st.getTracks().forEach((t) => t.stop());
+      } catch { D.toast('마이크 권한이 없어요. Windows 설정 > 개인 정보 > 마이크를 확인하세요', 'error'); }
+      rerender();
+    };
+    mic.append(reveal);
     mic.after(el('div', { className: 'shint', textContent: '장치 이름이 안 보이면 [장치 이름 보기]를 눌러 마이크 권한을 주세요.' }));
   }
   out.replaceWith(outSel);

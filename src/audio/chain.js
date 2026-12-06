@@ -6,11 +6,9 @@ const P = require('../core/fxparams');
 const { tpTaps, TP_HALF, limWindow } = require('../core/loudness');
 
 // build/worklets.js next to the screen's bundle (SORI_BUILD); unbundled (the CLI's hidden window): the file here
-const WORKLETS = () => (globalThis.SORI_BUILD ? new URL('worklets.js', globalThis.SORI_BUILD).href
+const load = (c) => c.audioWorklet.addModule(globalThis.SORI_BUILD ? new URL('worklets.js', globalThis.SORI_BUILD).href
   : require('url').pathToFileURL(require('path').join(__dirname, 'worklets.js')).href);
-const load = (c) => c.audioWorklet.addModule(WORKLETS());
 
-const dbLin = (db) => Math.pow(10, db / 20);
 // live changes glide (no zipper noise); the first value (and every offline one) is set exactly
 const started = new WeakSet();
 function setP(param, v, c, live) {
@@ -112,7 +110,7 @@ const UNITS = {
   },
   gain(c, live) {
     const g = c.createGain();
-    return { in: g, out: g, nodes: [g], set(p) { setP(g.gain, dbLin(p.db), c, live); } };
+    return { in: g, out: g, nodes: [g], set(p) { setP(g.gain, Math.pow(10, p.db / 20), c, live); } };
   },
   limiter(c) {
     const opts = { taps: tpTaps(), L: limWindow(c.sampleRate) };

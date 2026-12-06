@@ -53,12 +53,11 @@ function marks(g, w, X, H) {
   }
   g.fillStyle = css('--accent');
   for (const b of w.st.bounds) g.fillRect(Math.round(X(b)) - 1, 0, 2, H);
-  const at = playAt(w);
-  if (at != null) { g.fillStyle = css('--text'); g.fillRect(Math.round(X(at)), 0, 2, H); }
+  if (w.playing) { // where the piece being heard is now (frames)
+    const at = Math.min(w.playing.b, w.playing.a + (performance.now() - w.playing.t0) / 1000 * w.sr);
+    g.fillStyle = css('--text'); g.fillRect(Math.round(X(at)), 0, 2, H);
+  }
 }
-// where the piece being heard is now (frames), or null
-const playAt = (w) => (w.playing ? Math.min(w.playing.b, w.playing.a + (performance.now() - w.playing.t0) / 1000 * w.sr)
-  : null);
 // each line's name where its pieces start (w.heads = [{ f, text }]), when there is room
 function names(g, w, X, W) {
   g.font = '600 12px ' + FONT; g.textBaseline = 'top';

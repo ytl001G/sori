@@ -47,15 +47,11 @@ def('cueBack', '다음 대사 되돌리기 (이어 녹음 중)', () => {
   changed();
 }, () => !!cont());
 
-const pickAudio = async () => {
+def('splitFile', '긴 녹음 나누기…', async () => {
   const r = await host.invoke('open-dialog', { title: '긴 녹음 나누기', properties: ['openFile'],
     filters: [{ name: '오디오', extensions: ['wav', 'mp3', 'flac', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'webm'] }] });
-  return !r.canceled && r.filePaths.length ? r.filePaths[0] : null;
-};
-def('splitFile', '긴 녹음 나누기…', async () => {
-  const p = await pickAudio();
-  if (!p) return;
-  const got = await require('./files').decodeAll([p]);
+  if (r.canceled || !r.filePaths.length) return;
+  const got = await require('./files').decodeAll([r.filePaths[0]]);
   if (got && got.length) return review(got[0].ch, { order: order(), marks: [] }, 0, false);
 }, () => !!curLine() && !state.recording);
 

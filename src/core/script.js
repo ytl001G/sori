@@ -48,10 +48,9 @@ const takeView = (t, ch) => (ch ? { ...t, color: ch.color, fx: ch.fx } : t);
 // 보통 프로젝트로 바꾸기: every take becomes a track that sounds as it did (character color and effects, its
 // own volume/pan), in script order then recording order, named '철수-001 테이크 1'. Fresh ids: an undo restore keeps
 // live props by id, so a take must not share its id with the track it became. fx is shared, never mutated in place.
-const asTrack = (p, l) => (t) => ({
+const unscript = (p) => linesNow(p).flatMap((l) => l.takes.filter((t) => t.clips.length).map((t) => ({
   ...takeView(t, p.script.chars[l.char]), id: uid('t'), name: `${lineName(l)} ${t.name}`, mute: false, solo: false,
-});
-const unscript = (p) => linesNow(p).flatMap((l) => l.takes.filter((t) => t.clips.length).map(asTrack(p, l)));
+})));
 
 // UTF-8, else CP949 (Notepad "ANSI" / Excel CSV on Korean Windows)
 function decodeText(bytes) {

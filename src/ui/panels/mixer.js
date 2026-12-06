@@ -17,29 +17,6 @@ const MIN = -60, TOP = 6; // meter scale (dB)
 const STOPS = [[MIN, '--meter-g'], [-24, '--meter-g'], [-18, '--meter-l'], [-12, '--meter-y'], [-6, '--meter-o'],
   [-2, '--meter-r'], [TOP, '--meter-r']];
 
-// a track strip's pan slider and its value (double click: center)
-function panParts(t) {
-  const pan = el('input', { type: 'range', min: -1, max: 1, step: 0.01, className: 'span', title: '더블클릭: 가운데' });
-  pan.setAttribute('aria-label', t.name + ' 팬');
-  pan.oninput = () => C.mixer(t.id, { pan: +pan.value });
-  pan.ondblclick = () => { pan.value = 0; C.mixer(t.id, { pan: 0 }); };
-  return { pan, panV: el('span', { className: 'sval' }) };
-}
-// the fader (double click: 0 dB), the clip latch and the meter; the master's fader is its gain
-function faderParts(t) {
-  const master = !t, id = t ? t.id : 'master';
-  const setDb = (db) => (master ? C.setFx('master', 'gain', { gainDb: db }) : C.mixer(id, { gain: dbToGain(db) }));
-  const fader = el('input', { type: 'range', min: master ? -24 : MIN, max: master ? 12 : 6, step: 0.5,
-    className: 'fader', title: '더블클릭: 0 dB' });
-  fader.setAttribute('aria-label', master ? '마스터 볼륨' : t.name + ' 볼륨');
-  fader.setAttribute('aria-orientation', 'vertical');
-  fader.oninput = () => setDb(+fader.value);
-  fader.ondblclick = () => { fader.value = 0; setDb(0); };
-  const clip = el('button', { className: 'clipind', type: 'button', title: '클리핑 (0 dB 넘음). 클릭: 지우기' });
-  clip.setAttribute('aria-label', '클리핑 표시 지우기');
-  clip.onclick = () => engine.resetClip(meterId(id));
-  return { fader, clip, meter: el('canvas', { className: 'meter' }), dbV: el('span', { className: 'sval db' }) };
-}
 function toggle(t, cls, text, title, key) {
   const b = el('button', { className: 'tbtn ' + cls, type: 'button', textContent: text, title });
   b.setAttribute('aria-label', t.name + ' ' + title);
@@ -55,12 +32,32 @@ function strip(t) {
   name.onclick = () => { if (!master) state.sel.activeTrackId = id; C.showFx(id); };
   const fxb = el('button', { className: 'fxb', type: 'button' });
   fxb.onclick = () => C.showFx(id);
-  const { pan, panV } = master ? {} : panParts(t), f = faderParts(t);
+  // a track strip's pan slider and its value (double click: center)
+  let pan, panV;
+  if (!master) {
+    pan = el('input', { type: 'range', min: -1, max: 1, step: 0.01, className: 'span', title: '더블클릭: 가운데' });
+    pan.setAttribute('aria-label', t.name + ' 팬');
+    pan.oninput = () => C.mixer(t.id, { pan: +pan.value });
+    pan.ondblclick = () => { pan.value = 0; C.mixer(t.id, { pan: 0 }); };
+    panV = el('span', { className: 'sval' });
+  }
+  // the fader (double click: 0 dB), the clip latch and the meter; the master's fader is its gain
+  const setDb = (db) => (master ? C.setFx('master', 'gain', { gainDb: db }) : C.mixer(id, { gain: dbToGain(db) }));
+  const fader = el('input', { type: 'range', min: master ? -24 : MIN, max: master ? 12 : 6, step: 0.5,
+    className: 'fader', title: '더블클릭: 0 dB' });
+  fader.setAttribute('aria-label', master ? '마스터 볼륨' : t.name + ' 볼륨');
+  fader.setAttribute('aria-orientation', 'vertical');
+  fader.oninput = () => setDb(+fader.value);
+  fader.ondblclick = () => { fader.value = 0; setDb(0); };
+  const clip = el('button', { className: 'clipind', type: 'button', title: '클리핑 (0 dB 넘음). 클릭: 지우기' });
+  clip.setAttribute('aria-label', '클리핑 표시 지우기');
+  clip.onclick = () => engine.resetClip(meterId(id));
+  const meter = el('canvas', { className: 'meter' }), dbV = el('span', { className: 'sval db' });
   const m = master ? null : toggle(t, 'm', 'M', '음소거', 'mute'), so = master ? null : toggle(t, 's', 'S', '솔로', 'solo');
   s.append(name, fxb, ...(master ? [] : [el('div', { className: 'srow' }, pan), panV]),
-    el('div', { className: 'fwrap' }, f.fader, el('div', { className: 'mcol' }, f.clip, f.meter)), f.dbV,
+    el('div', { className: 'fwrap' }, fader, el('div', { className: 'mcol' }, clip, meter)), dbV,
     ...(master ? [] : [el('div', { className: 'srow ms' }, m, so)]));
-  return { id, s, name, fxb, pan, panV, ...f, m, so, disp: [MIN, MIN], hold: [MIN, MIN], holdT: 0 };
+  return { id, s, name, fxb, pan, panV, fader, clip, meter, dbV, m, so, disp: [MIN, MIN], hold: [MIN, MIN], holdT: 0 };
 }
 
 const dbOf = (v) => (v > 0 ? Math.max(MIN, 20 * Math.log10(v)) : MIN);

@@ -78,9 +78,12 @@ const pickFolder = async (title) => {
 const FORMATS = [{ value: 'wav16', label: 'WAV 16bit' }, { value: 'wav24', label: 'WAV 24bit' },
   { value: 'mp3_128', label: 'MP3 128k' }, { value: 'mp3_192', label: 'MP3 192k' },
   { value: 'mp3_320', label: 'MP3 320k' }];
-// the 내보내기 dialog's fields: format, which tracks (when there is a choice), range (when there is a choice). It always
-// opens the same: the 설정 format, 모두 섞기, 전체 (no memory)
-function exportFields(cur, segs) {
+def('export', '내보내기…', async () => {
+  if (curLine()) return exportLines();
+  if (!hasAudio()) return D.toast('내보낼 소리가 없어요');
+  const cur = trackById(state.sel.activeTrackId), segs = markerSegments();
+  // the dialog's fields: format, which tracks (when there is a choice), range (when there is a choice). It always
+  // opens the same: the 설정 format, 모두 섞기, 전체 (no memory)
   const fields = [{ key: 'format', label: '형식', value: S.get().exportFormat, options: FORMATS }];
   if (T().length > 1 && cur) {
     fields.push({ key: 'tracks', label: '트랙', value: 'all',
@@ -90,14 +93,8 @@ function exportFields(cur, segs) {
   if (state.sel.range) ranges.push({ value: 'sel', label: '선택 구간' });
   if (state.project.markers.length) ranges.push({ value: 'markers', label: `마커 구간별 (${segs.length}개 파일)` });
   if (ranges.length > 1) fields.push({ key: 'range', label: '범위', value: 'all', options: ranges });
-  return fields;
-}
-def('export', '내보내기…', async () => {
-  if (curLine()) return exportLines();
-  if (!hasAudio()) return D.toast('내보낼 소리가 없어요');
-  const cur = trackById(state.sel.activeTrackId), segs = markerSegments();
   const note = '모든 트랙을 볼륨 · 팬 · 음소거 · 트랙 효과 · 마스터 효과대로 섞어서 스테레오 파일로 만들어요.';
-  const v = await D.modal({ title: '내보내기', note, fields: exportFields(cur, segs), okLabel: '내보내기' });
+  const v = await D.modal({ title: '내보내기', note, fields, okLabel: '내보내기' });
   if (!v) return;
   // 지금 트랙만 = what solo plays: its effects, volume and pan + the master chain; its own mute is ignored (spec §1)
   const only = v.tracks === 'cur' && cur, tracks = only ? [{ ...only, mute: false, solo: false }] : T();
@@ -166,21 +163,6 @@ async function exportSegments(fmt, ext, segs, tracks) {
   }
 }
 
-// 대사별 내보내기: format and which lines (all, the characters picked, the current line). 캐릭터 고르기 opens with
-// the current line's character pressed, every time
-function linesDialog(cur, all) {
-  const count = (r) => { const x = SCR.exportPick(all, r); return x.ready.length + x.skipped.length; };
-  const options = [{ value: 'all', label: `전체 (${count({})}개)` }, { value: 'chars', label: '캐릭터 고르기' },
-    { value: 'line', label: `지금 대사: ${SCR.lineName(cur)}` }];
-  const chars = [...new Set(all.map((l) => l.char))]
-    .map((c) => ({ value: c, label: `${c} (${count({ chars: [c] })}개)` }));
-  return D.modal({ title: '대사별 내보내기', okLabel: '폴더 고르기',
-    note: '대사마다 ★ 테이크를 파일 하나로 만들어요 (파일 이름 = 캐릭터-번호). 캐릭터 효과와 마스터 효과가 들어가요. '
-      + '전체 · 캐릭터 고르기는 캐릭터마다 폴더를 나눠요.',
-    fields: [{ key: 'format', label: '형식', value: S.get().exportFormat, options: FORMATS },
-      { key: 'lines', label: '범위', value: 'all', options },
-      { key: 'chars', label: '캐릭터', multi: true, when: ['lines', 'chars'], value: [cur.char], options: chars }] });
-}
 // 전체 · 캐릭터 고르기 write into a new folder in the chosen one, '녹음 대사 2026-11-09 17-40' (project, time), a
 // folder per character in it; a name taken already gets (2), (3)…
 async function linesFolder(dir) {
@@ -194,7 +176,19 @@ async function linesFolder(dir) {
 // one file per line: the ★ take with its character's effects + the master chain, named 캐릭터-번호
 async function exportLines() {
   const cur = curLine(), all = SCR.linesNow(state.project);
-  const v = await linesDialog(cur, all);
+  // the dialog: format and which lines (all, the characters picked, the current line). 캐릭터 고르기 opens with
+  // the current line's character pressed, every time
+  const count = (r) => { const x = SCR.exportPick(all, r); return x.ready.length + x.skipped.length; };
+  const options = [{ value: 'all', label: `전체 (${count({})}개)` }, { value: 'chars', label: '캐릭터 고르기' },
+    { value: 'line', label: `지금 대사: ${SCR.lineName(cur)}` }];
+  const chars = [...new Set(all.map((l) => l.char))]
+    .map((c) => ({ value: c, label: `${c} (${count({ chars: [c] })}개)` }));
+  const v = await D.modal({ title: '대사별 내보내기', okLabel: '폴더 고르기',
+    note: '대사마다 ★ 테이크를 파일 하나로 만들어요 (파일 이름 = 캐릭터-번호). 캐릭터 효과와 마스터 효과가 들어가요. '
+      + '전체 · 캐릭터 고르기는 캐릭터마다 폴더를 나눠요.',
+    fields: [{ key: 'format', label: '형식', value: S.get().exportFormat, options: FORMATS },
+      { key: 'lines', label: '범위', value: 'all', options },
+      { key: 'chars', label: '캐릭터', multi: true, when: ['lines', 'chars'], value: [cur.char], options: chars }] });
   if (!v) return;
   if (v.lines === 'chars' && !v.chars.length) return D.toast('내보낼 캐릭터를 하나 이상 고르세요');
   const range = { all: {}, chars: { chars: v.chars }, line: { line: cur.id } }[v.lines];

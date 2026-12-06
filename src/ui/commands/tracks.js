@@ -48,8 +48,8 @@ def('dupTrack', '지금 트랙 복제', () => {
   const { id, color } = makeTrack(); // fx is replaced, never mutated (setFx), so sharing it is safe
   insertTrack({ ...t, id, color, name: t.name + ' 복제', clips: t.clips.map((c) => ({ ...c, id: E.uid('c') })) });
 }, () => plain() && !!activeTrack());
-const voiceFx = () => ({ eq: fxOn('eq', preset('eq', '목소리 또렷하게')), comp: fxOn('comp', preset('comp', '목소리 고르게')) });
-def('addVoiceTrack', '목소리 트랙', typedTrack('목소리', 0, voiceFx), plain);
+def('addVoiceTrack', '목소리 트랙', typedTrack('목소리', 0,
+  () => ({ eq: fxOn('eq', preset('eq', '목소리 또렷하게')), comp: fxOn('comp', preset('comp', '목소리 고르게')) })), plain);
 // leaves room for a voice
 def('addMusicTrack', '배경음악 트랙', typedTrack('배경음악', -12, () => ({ eq: fxOn('eq', { mid: -3, midFreq: 2500 }) })), plain);
 def('addSfxTrack', '효과음 트랙', typedTrack('효과음', -6), plain);

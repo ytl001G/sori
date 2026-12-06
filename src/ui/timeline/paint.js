@@ -136,7 +136,6 @@ function placePlayhead() {
 // the canvas is drawn again only when something on it changed: a state change (full, changed()), the view, or the
 // take being recorded (its sound comes without changed())
 let drawn = { view: '', len: -1 };
-const recLen = () => { const r = engine.recording(); return r ? r.length : -1; };
 // only the take being recorded grew: its lane from where its sound ended last time (every layer drawn again there)
 function recBand(prevLen) {
   const i = C.recInfo();
@@ -157,7 +156,8 @@ function draw(full = true) {
   if (state.playing) V.follow();
   v.scrollY = Math.min(v.scrollY, V.maxScrollY()); // tracks removed
   placePlayhead();
-  const view = [v.scrollX, v.scrollY, v.pxPerSec, W, H, cv.dpr].join(), len = recLen();
+  const rec = engine.recording(), view = [v.scrollX, v.scrollY, v.pxPerSec, W, H, cv.dpr].join();
+  const len = rec ? rec.length : -1;
   if (!full && view === drawn.view && len === drawn.len) return;
   const band = !full && view === drawn.view && recBand(drawn.len);
   drawn = { view, len };

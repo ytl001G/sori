@@ -234,10 +234,6 @@ async function importAudio(paths, target) {
   afterEdit();
 }
 
-// Ctrl+S while recording: the recording goes on and the rest is saved; the take being recorded (history.hide) is left
-// out and the project stays dirty; so does a change made while the file was written
-const savable = () => (state.recording
-  ? { ...state.project, tracks: state.project.tracks.filter((t) => t.id !== history.hide) } : state.project);
 // the size and time of the file as this window last opened or saved it: a save over it after another program (the
 // command line, a sync tool) changed it asks first, as that change would be gone
 let stamp = null;
@@ -259,7 +255,11 @@ async function writeProject(p) {
         buttons: [{ label: '덮어쓰기', value: 'save' }, { label: '취소', value: 'cancel', primary: true }] });
       if (v !== 'save') { D.toast('저장하지 않았어요'); return false; }
     }
-    await disk().writeAtomic(p, IO.saveProject(savable()));
+    // Ctrl+S while recording: the recording goes on and the rest is saved; the take being recorded (history.hide) is
+    // left out and the project stays dirty; so does a change made while the file was written
+    const savable = state.recording
+      ? { ...state.project, tracks: state.project.tracks.filter((t) => t.id !== history.hide) } : state.project;
+    await disk().writeAtomic(p, IO.saveProject(savable));
     // another project opened while the file was written: the path and the saved mark are not its own
     if (state.project !== proj) { S.addRecent(p); return true; }
     stamp = await stampOf(p);

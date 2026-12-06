@@ -66,9 +66,8 @@ const NAMES = {
   NumpadAdd: 'Num +', NumpadSubtract: 'Num -', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
   Backquote: '`', Semicolon: ';', Quote: "'", Backslash: '\\',
 };
-const prettyPart = (p) => NAMES[p]
-  || p.replace(/^Key([A-Z])$/, '$1').replace(/^Digit(\d)$/, '$1').replace(/^Numpad(\d)$/, 'Num $1');
-const pretty = (k) => k.split('+').map(prettyPart).join('+');
+const pretty = (k) => k.split('+').map((p) => NAMES[p]
+  || p.replace(/^Key([A-Z])$/, '$1').replace(/^Digit(\d)$/, '$1').replace(/^Numpad(\d)$/, 'Num $1')).join('+');
 
 // first key bound to a command, for menu labels
 function labelFor(cmd) {

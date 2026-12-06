@@ -146,7 +146,6 @@ function envBreaks(c, [fi, fo]) {
   }
   return [...new Set(pts)].sort((x, y) => x - y);
 }
-const flatEnv = (c, fd) => (c.gain ?? 1) === 1 && !fd[0] && !fd[1];
 
 // Sum of clips (with clip volume, fades, crossfades and the crossfaded joins of `played`) over [a, b), for edits
 // (effects, merge, copy...). Returns null when nothing overlaps.
@@ -157,7 +156,8 @@ function renderRegion(stored, a, b) {
   const nch = Math.max(...hit.map((c) => c.src.ch.length));
   const out = Array.from({ length: nch }, () => new Float32Array(b - a));
   for (const c of hit) {
-    const i0 = Math.max(a, c.start), i1 = Math.min(b, clipEnd(c)), f = fd.get(c), flat = flatEnv(c, f);
+    const i0 = Math.max(a, c.start), i1 = Math.min(b, clipEnd(c)), f = fd.get(c);
+    const flat = (c.gain ?? 1) === 1 && !f[0] && !f[1];
     for (let k = 0; k < nch; k++) {
       const s = c.src.ch[Math.min(k, c.src.ch.length - 1)], o = out[k];
       const base = c.offset - c.start, g = c.src.ch.length < nch ? Math.SQRT1_2 : 1; // mono in stereo: -3 dB a side

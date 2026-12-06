@@ -87,29 +87,32 @@ function setCharFx(c) {
   return { char: c.o.char, kind, fx: { ...next, preset: P.matchPreset(kind, next) } };
 }
 
-// what script export renders: [{ l, t (the take as heard), a, b }]. The ★ take of each line (every line or --char);
-// --line: its ★ take, or --take N instead (as measure), and --clip K only that clip from its start to its end
-function exportJobs(c) {
-  const view = (l, t) => ({ ...SC.takeView(t, c.p.script.chars[l.char]), mute: false, solo: false });
-  const whole = (l, t) => { const v = view(l, t); return { l, t: v, a: 0, b: E.projectEnd([v]) }; };
-  if (c.o.line === undefined) {
-    if (c.o.take !== undefined || c.o.clip !== undefined) fail('BAD_ARG', '--take / --clip need --line NAME');
-    const { ready, skipped } = SC.exportPick(linesOf(c), c.o.char !== undefined ? { chars: charsOf(c) } : {});
-    return { jobs: ready.map((l) => whole(l, SC.starTake(l))), skipped };
-  }
-  const l = lineOf(c, c.o.line), t = c.o.take !== undefined ? takeOf(l, c.o.take) : SC.starTake(l);
-  if (!t) return { jobs: [], skipped: [l] };
-  if (!t.clips.length) fail('NOTHING_TO_EXPORT', `${SC.lineName(l)} ${t.name} has no sound`);
-  if (c.o.clip === undefined) return { jobs: [whole(l, t)], skipped: [] };
-  const x = t.clips[c.o.clip - 1];
-  if (!x) fail('NO_CLIP', `${SC.lineName(l)} ${t.name} has no clip ${c.o.clip}; it has ${t.clips.length}`);
-  return { jobs: [{ l, t: { ...view(l, t), clips: [x] }, a: x.start, b: E.clipEnd(x) }], skipped: [] };
-}
 // 대사별 내보내기: the ★ take of each chosen line through its character's and the master effects. Every line or
 // --char 철수,영희: a folder per character; --line: in <folder> itself (also one take or one clip of it)
 async function exportLines(c) {
   if (c.o.char !== undefined && c.o.line !== undefined) fail('BAD_ARG', 'give --char or --line, not both');
-  const { jobs, skipped } = exportJobs(c), sr = c.p.sampleRate, fmt = c.o.format || 'wav16';
+  // jobs: [{ l, t (the take as heard), a, b }]. The ★ take of each line (every line or --char); --line: its ★ take,
+  // or --take N instead (as measure), and --clip K only that clip from its start to its end
+  const view = (l, t) => ({ ...SC.takeView(t, c.p.script.chars[l.char]), mute: false, solo: false });
+  const whole = (l, t) => { const v = view(l, t); return { l, t: v, a: 0, b: E.projectEnd([v]) }; };
+  let jobs = [], skipped = [];
+  if (c.o.line === undefined) {
+    if (c.o.take !== undefined || c.o.clip !== undefined) fail('BAD_ARG', '--take / --clip need --line NAME');
+    const pick = SC.exportPick(linesOf(c), c.o.char !== undefined ? { chars: charsOf(c) } : {});
+    jobs = pick.ready.map((l) => whole(l, SC.starTake(l)));
+    skipped = pick.skipped;
+  } else {
+    const l = lineOf(c, c.o.line), t = c.o.take !== undefined ? takeOf(l, c.o.take) : SC.starTake(l);
+    if (!t) skipped = [l];
+    else if (!t.clips.length) fail('NOTHING_TO_EXPORT', `${SC.lineName(l)} ${t.name} has no sound`);
+    else if (c.o.clip === undefined) jobs = [whole(l, t)];
+    else {
+      const x = t.clips[c.o.clip - 1];
+      if (!x) fail('NO_CLIP', `${SC.lineName(l)} ${t.name} has no clip ${c.o.clip}; it has ${t.clips.length}`);
+      jobs = [{ l, t: { ...view(l, t), clips: [x] }, a: x.start, b: E.clipEnd(x) }];
+    }
+  }
+  const sr = c.p.sampleRate, fmt = c.o.format || 'wav16';
   if (!jobs.length) fail('NOTHING_TO_EXPORT', `no line there has a ★ take (${skipped.length} without)`);
   const sub = (l) => (c.o.line !== undefined ? [] : [safeName(l.char)]);
   const file = ({ l }) => path.join(c.a.out, ...sub(l), safeName(SC.lineName(l)) + R.extOf(fmt));

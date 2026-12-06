@@ -89,26 +89,13 @@ function setStar(takeId) {
   afterEdit();
 }
 
-const pickScript = async (title) => {
-  const r = await host.invoke('open-dialog', { title, properties: ['openFile'],
-    filters: [{ name: '대본 (텍스트 · CSV · 엑셀)', extensions: ['txt', 'csv', 'tsv', 'xlsx'] }] });
-  return !r.canceled && r.filePaths.length ? r.filePaths[0] : null;
-};
-async function loadScriptFile(p) {
-  let got;
-  try { got = await readScript(p); } catch (e) { D.toast('대본을 읽을 수 없어요: ' + e.message, 'error'); return null; }
-  if (!got.lines.length) {
-    D.toast('대본에서 대사를 찾지 못했어요. 텍스트는 한 줄에 "이름: 대사", 엑셀 · CSV는 캐릭터 | 대사 열인지 확인하세요', 'error');
-    return null;
-  }
-  return { lines: got.lines, dup: got.dup ? ` · 겹친 번호 ${got.dup}개는 새 번호를 매겼어요` : '' };
-}
 // 대본 넣기: a plain project becomes a script project (its tracks go, after a warning); in a script project
 // the new script is the base. Both are one undo step.
 def('importScript', '대본 넣기…', async () => {
   if (!(await R().stopFirst())) return;
-  const p = await pickScript('대본 넣기');
-  if (p) return importScript(p);
+  const r = await host.invoke('open-dialog', { title: '대본 넣기', properties: ['openFile'],
+    filters: [{ name: '대본 (텍스트 · CSV · 엑셀)', extensions: ['txt', 'csv', 'tsv', 'xlsx'] }] });
+  if (!r.canceled && r.filePaths.length) return importScript(r.filePaths[0]);
 });
 // what the screen shows right after a project became a script project / a plain one (menu and sori live alike)
 function enterScript() {
@@ -124,9 +111,14 @@ function leaveScript() {
   state.ui.fxTarget = 'master';
 }
 async function importScript(p) {
-  const got = await loadScriptFile(p);
-  if (!got) return;
-  if (SC()) return reimportScript(got.lines, got.dup);
+  let got;
+  try { got = await readScript(p); } catch (e) { D.toast('대본을 읽을 수 없어요: ' + e.message, 'error'); return; }
+  if (!got.lines.length) {
+    D.toast('대본에서 대사를 찾지 못했어요. 텍스트는 한 줄에 "이름: 대사", 엑셀 · CSV는 캐릭터 | 대사 열인지 확인하세요', 'error');
+    return;
+  }
+  const dup = got.dup ? ` · 겹친 번호 ${got.dup}개는 새 번호를 매겼어요` : '';
+  if (SC()) return reimportScript(got.lines, dup);
   const n = T().length;
   const note = `트랙 ${n}개가 모두 지워지고 대본 프로젝트가 돼요. ${named('undo', '실행취소')}로 되돌릴 수 있어요.`;
   if (n && !(await D.modal({ title: '대본 넣기', okLabel: '지우고 대본 넣기', note }))) return;
@@ -136,7 +128,7 @@ async function importScript(p) {
   state.project.script = script;
   enterScript();
   afterEdit();
-  D.toast(`대본을 넣었어요: 대사 ${got.lines.length}개 · 캐릭터 ${Object.keys(script.chars).length}명${got.dup}`
+  D.toast(`대본을 넣었어요: 대사 ${got.lines.length}개 · 캐릭터 ${Object.keys(script.chars).length}명${dup}`
     + (n ? ` · ${named('undo', '실행취소')}로 되돌리기` : ''));
 }
 // a changed script: match by name, show what changes first

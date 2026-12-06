@@ -84,18 +84,6 @@ function applyFx(c) {
   return { effect: c.a.effect, params: shown, changed };
 }
 
-// the lines of --line A,B / --char / --all-lines, in script order
-function pickLines(c) {
-  const o = c.o, given = [o.line !== undefined, o.char !== undefined, !!o['all-lines']].filter(Boolean).length;
-  if (given !== 1) fail('BAD_ARG', 'give one of --line NAME[,NAME…], --char NAME[,NAME…] or --all-lines');
-  if (o.take !== undefined || o.from !== undefined || o.to !== undefined) {
-    fail('BAD_ARG', "several lines: each line's ★ take, whole (--take / --from / --to are for one --line)");
-  }
-  if (o['all-lines']) return linesOf(c);
-  if (o.char !== undefined) { const cs = charsOf(c); return linesOf(c).filter((l) => cs.includes(l.char)); }
-  const ids = new Set(String(o.line).split(',').map((x) => x.trim()).filter(Boolean).map((x) => lineOf(c, x).id));
-  return linesOf(c).filter((l) => ids.has(l.id));
-}
 // 목소리 정리 on the ★ take of many lines: each take worked out on another CPU (workers.js),
 // then put in one by one as `apply EFFECT --line L --take ★` puts it. Lines without a ★ take with sound are listed
 // in noStar (as 대사별 내보내기 skips them).
@@ -103,7 +91,17 @@ async function applyLines(c) {
   const def = Object.hasOwn(R.VOICE, c.a.effect) && R.VOICE[c.a.effect];
   if (!def) fail('BAD_ARG', 'several lines take only 목소리 정리 (voice…); other effects: one --line at a time');
   const params = A.fill(def.fields, null, c.f, c.o.preset), rows = def.rows(params), sr = c.p.sampleRate;
-  const picked = pickLines(c), todo = picked.filter(SC.starTake), takes = todo.map(SC.starTake);
+  // the lines of --line A,B / --char / --all-lines, in script order
+  const o = c.o, given = [o.line !== undefined, o.char !== undefined, !!o['all-lines']].filter(Boolean).length;
+  if (given !== 1) fail('BAD_ARG', 'give one of --line NAME[,NAME…], --char NAME[,NAME…] or --all-lines');
+  if (o.take !== undefined || o.from !== undefined || o.to !== undefined) {
+    fail('BAD_ARG', "several lines: each line's ★ take, whole (--take / --from / --to are for one --line)");
+  }
+  const cs = o.char !== undefined && charsOf(c);
+  const ids = o.line !== undefined
+    && new Set(String(o.line).split(',').map((x) => x.trim()).filter(Boolean).map((x) => lineOf(c, x).id));
+  const picked = linesOf(c).filter((l) => (cs ? cs.includes(l.char) : !ids || ids.has(l.id)));
+  const todo = picked.filter(SC.starTake), takes = todo.map(SC.starTake);
   const clean = (ch, edges) => W.run('voicedit', 'cleanTake', [ch, sr, rows, edges]);
   const pre = await pool(todo.length, W.WORKERS, (i) => VE.voiceEdit([takes[i]], [{ trackId: takes[i].id, a: 0,
     b: E.projectEnd([takes[i]]) }], sr, rows, undefined, clean));

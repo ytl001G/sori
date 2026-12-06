@@ -175,27 +175,25 @@ function setFadeShape(clipId, edge, shape) {
 // the same volume, fades and fade shapes (no shape = 직선)
 const sameLook = (c, n) => (c.gain ?? 1) === n.gain && (c.fadeIn || 0) === n.fadeIn && (c.fadeOut || 0) === n.fadeOut
   && shapeOf(c, 'fadeIn') === shapeOf(n, 'fadeIn') && shapeOf(c, 'fadeOut') === shapeOf(n, 'fadeOut');
-function clipFields(sc) {
+def('clipProps', '클립 볼륨 · 페이드…', async () => {
+  const sc = selClips();
+  if (!sc.length) return D.toast('클립을 먼저 선택하세요 (이름 띠 클릭)');
+  const note = sc.length > 1 ? `선택한 클립 ${sc.length}개에 똑같이 적용해요.`
+    : '페이드는 클립 위쪽 모서리의 작은 네모를 끌어서도 바꿀 수 있어요.';
   const c0 = sc[0].c, maxLen = +(Math.min(...sc.map(({ c }) => c.length)) / sr()).toFixed(2);
   const db = (c0.gain ?? 1) > 0 ? 20 * Math.log10(c0.gain ?? 1) : -24;
   const sec = (fr) => +Math.min(maxLen, fr / sr()).toFixed(2);
-  return [
+  const fields = [
     field('db', '클립 볼륨', -24, 12, 0.5, Math.max(-24, Math.min(12, Math.round(db * 2) / 2)), 'dB'),
     field('fi', '페이드 인', 0, maxLen, 0.01, sec(c0.fadeIn || 0), '초'),
     { key: 'fis', label: '페이드 인 모양', options: FADE_SHAPES, value: shapeOf(c0, 'fadeIn') },
     field('fo', '페이드 아웃', 0, maxLen, 0.01, sec(c0.fadeOut || 0), '초'),
     { key: 'fos', label: '페이드 아웃 모양', options: FADE_SHAPES, value: shapeOf(c0, 'fadeOut') },
   ];
-}
-def('clipProps', '클립 볼륨 · 페이드…', async () => {
-  const sc = selClips();
-  if (!sc.length) return D.toast('클립을 먼저 선택하세요 (이름 띠 클릭)');
-  const note = sc.length > 1 ? `선택한 클립 ${sc.length}개에 똑같이 적용해요.`
-    : '페이드는 클립 위쪽 모서리의 작은 네모를 끌어서도 바꿀 수 있어요.';
-  const fields = clipFields(sc), v = await D.modal({ title: '클립 볼륨 · 페이드', note, fields });
+  const v = await D.modal({ title: '클립 볼륨 · 페이드', note, fields });
   if (!v) return;
   // a value left as it opened is the first clip's exact one: the dialog shows it rounded (0.5 dB, 0.01 s)
-  const c0 = sc[0].c, kept = (k, exact, typed) => (v[k] === fields.find((f) => f.key === k).value ? exact : typed);
+  const kept = (k, exact, typed) => (v[k] === fields.find((f) => f.key === k).value ? exact : typed);
   const patch = { gain: kept('db', c0.gain ?? 1, Math.pow(10, v.db / 20)), fadeIn: kept('fi', c0.fadeIn || 0,
     frames(v.fi)), fadeOut: kept('fo', c0.fadeOut || 0, frames(v.fo)), fadeInShape: v.fis, fadeOutShape: v.fos };
   const ids = state.sel.clipIds, next = (c) => E.clampFades({ ...c, ...patch });

@@ -28,17 +28,15 @@ function drawWave(src, offset, startFrame, x0, x1, top, h, color, scale = 1) {
 
 // spectrogram columns go through one reusable offscreen canvas (ROWS px high), scaled into the lane
 let off = null, offg = null, img = null;
-function specBuffer(w) {
-  if (off && off.width >= w) return;
-  off = document.createElement('canvas');
-  off.width = Math.max(w, cv.W); off.height = SP.ROWS;
-  offg = off.getContext('2d');
-  img = offg.createImageData(off.width, SP.ROWS);
-}
 function drawSpec(src, offset, startFrame, x0, x1, top, h) {
   const e = SP.get(src, sr()), xa = Math.max(0, Math.floor(x0)), w = Math.min(cv.W, Math.ceil(x1)) - xa, R = SP.ROWS;
   if (w <= 0) return;
-  specBuffer(w);
+  if (!off || off.width < w) {
+    off = document.createElement('canvas');
+    off.width = Math.max(w, cv.W); off.height = SP.ROWS;
+    offg = off.getContext('2d');
+    img = offg.createImageData(off.width, SP.ROWS);
+  }
   const d = img.data, fpp = sr() / pps(), stride = off.width * 4;
   for (let x = 0; x < w; x++) {
     const fa = Math.floor((v.scrollX + (xa + x) / pps()) * sr()) - startFrame + offset;
@@ -74,7 +72,6 @@ function drawFades(c, [fi, fo], x0, x1, top, bot) {
   if (fo > 0) fade(x1 - fo * k, x1, (u) => 1 - E.fadeGain(so, u));
 }
 
-const waveColor = (color) => (cv.col.waveShade ? shade(color, cv.col.waveShade) : color);
 function drawClip(t, c, y, fd = [0, 0]) {
   const x0 = frameToX(c.start), x1 = frameToX(E.clipEnd(c));
   if (x1 < 0 || x0 > cv.W) return;
@@ -88,7 +85,10 @@ function drawClip(t, c, y, fd = [0, 0]) {
   g.font = '600 12px ' + FONT; g.textBaseline = 'middle';
   g.fillText(c.name || t.name, xa + 6, top + STRIP / 2 + 0.5);
   if (state.view.spec) drawSpec(c.src, c.offset, c.start, xa, xb, top + STRIP, h - STRIP);
-  else drawWave(c.src, c.offset, c.start, xa, xb, top + STRIP + 2, h - STRIP - 4, waveColor(color), c.gain ?? 1);
+  else {
+    const wc = col.waveShade ? shade(color, col.waveShade) : color;
+    drawWave(c.src, c.offset, c.start, xa, xb, top + STRIP + 2, h - STRIP - 4, wc, c.gain ?? 1);
+  }
   drawFades(c, fd, x0, x1, top + STRIP, top + h);
   g.restore();
   drawEdge(c, x0, x1, top, h, color);

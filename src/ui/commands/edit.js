@@ -244,19 +244,19 @@ def('merge', '클립 합치기', () => {
   state.sel.clipIds = new Set(jobs.map((j) => j.res.clip.id));
   afterEdit();
 });
-// Audacity-style: selected audio to new track(s) at the same time
-function duplicateRange(r) {
-  const ts = rangeTracks().map((t) => ({ t, ch: E.renderRegion(t.clips, r.a, r.b) })).filter((x) => x.ch);
-  if (!ts.length) return D.toast('선택한 구간에 소리가 없어요 — 바뀐 것 없어요');
-  history.commit();
-  for (const { t, ch } of ts) {
-    const clip = E.makeClip(E.makeSource(ch), r.a, t.name);
-    addTrack({ clips: [clip], ...(!curLine() && { name: t.name + ' 복제' }) });
-  }
-  afterEdit();
-}
 def('duplicate', '복제', () => {
-  if (state.sel.range) return duplicateRange(state.sel.range);
+  const r = state.sel.range;
+  if (r) { // Audacity-style: selected audio to new track(s) at the same time
+    const ts = rangeTracks().map((t) => ({ t, ch: E.renderRegion(t.clips, r.a, r.b) })).filter((x) => x.ch);
+    if (!ts.length) return D.toast('선택한 구간에 소리가 없어요 — 바뀐 것 없어요');
+    history.commit();
+    for (const { t, ch } of ts) {
+      const clip = E.makeClip(E.makeSource(ch), r.a, t.name);
+      addTrack({ clips: [clip], ...(!curLine() && { name: t.name + ' 복제' }) });
+    }
+    afterEdit();
+    return;
+  }
   const sc = selClips();
   if (!sc.length) return D.toast('복제할 클립이나 구간을 선택하세요');
   const dx = Math.max(...sc.map(({ c }) => E.clipEnd(c))) - Math.min(...sc.map(({ c }) => c.start));

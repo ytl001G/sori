@@ -14,17 +14,6 @@ const panText = (p) => (Math.abs(p) < 0.01 ? '가운데' : (p < 0 ? 'L ' : 'R ')
 
 let inner, sig = '';
 
-function nameInput(t, cur) {
-  const name = el('input', { className: 'name', value: t.name, spellcheck: false });
-  name.setAttribute('aria-label', '트랙 이름');
-  name.onchange = () => C.mixer(t.id, { name: name.value.trim() || cur().name });
-  name.onkeydown = (e) => { // Enter keeps the typed name, Escape puts the old one back
-    if (e.key !== 'Enter' && e.key !== 'Escape') return;
-    if (e.key === 'Escape') name.value = cur().name;
-    name.blur();
-  };
-  return name;
-}
 // a small header button: a letter or an icon, a tooltip, a spoken label
 function tbtn(cls, title, label, run, { text = '', icon } = {}) {
   const b = el('button', { className: 'tbtn ' + cls, type: 'button', title, textContent: text }, icon ? el('i') : null);
@@ -32,26 +21,6 @@ function tbtn(cls, title, label, run, { text = '', icon } = {}) {
   b.setAttribute('aria-label', label);
   b.onclick = run;
   return b;
-}
-// volume and pan rows. Double click: 0 dB / center; the slider keeps focus after the click and render() skips focused
-// sliders, so the thumb is moved here
-function sliderRows(t) {
-  const vol = el('input', { type: 'range', min: MIN_DB, max: 6, step: 0.5, value: gainToDb(t.gain), className: 'vol',
-    title: '더블클릭: 0 dB' });
-  vol.setAttribute('aria-label', '볼륨');
-  vol.oninput = () => C.mixer(t.id, { gain: dbToGain(+vol.value) });
-  vol.ondblclick = () => { vol.value = 0; C.mixer(t.id, { gain: 1 }); };
-  const pan = el('input', { type: 'range', min: -1, max: 1, step: 0.01, value: t.pan, className: 'pan',
-    title: '더블클릭: 가운데' });
-  pan.setAttribute('aria-label', '팬');
-  pan.oninput = () => C.mixer(t.id, { pan: +pan.value });
-  pan.ondblclick = () => { pan.value = 0; C.mixer(t.id, { pan: 0 }); };
-  return [
-    el('div', { className: 'row' }, el('label', { textContent: '볼륨' }), vol,
-      el('span', { className: 'val vol-v', textContent: dbText(t.gain) })),
-    el('div', { className: 'row' }, el('label', { textContent: '팬' }), pan,
-      el('span', { className: 'val pan-v', textContent: panText(t.pan) })),
-  ];
 }
 function header(t) {
   const cur = () => trackById(t.id) || t; // track objects are replaced on edits; never trust the captured one
@@ -65,6 +34,14 @@ function header(t) {
   tip(grip);
   grip.firstChild.dataset.icon = 'dots-six-vertical';
   grip.addEventListener('pointerdown', (e) => dragOrder(e, h, t.id));
+  const name = el('input', { className: 'name', value: t.name, spellcheck: false });
+  name.setAttribute('aria-label', '트랙 이름');
+  name.onchange = () => C.mixer(t.id, { name: name.value.trim() || cur().name });
+  name.onkeydown = (e) => { // Enter keeps the typed name, Escape puts the old one back
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    if (e.key === 'Escape') name.value = cur().name;
+    name.blur();
+  };
   const buttons = [
     tbtn('fx', '트랙 효과 (오른쪽 효과 패널)', '트랙 효과', () => C.showFx(t.id), { icon: 'sliders-horizontal' }),
     tbtn('star', '내보낼 테이크로 고르기 (★)', '내보낼 테이크로 고르기', () => C.setStar(t.id), { text: '★' }),
@@ -72,7 +49,23 @@ function header(t) {
     tbtn('s', '솔로 (이 트랙만 듣기)', '솔로', () => C.mixer(t.id, { solo: !cur().solo }), { text: 'S' }),
     tbtn('x', '트랙 삭제', '트랙 삭제', () => C.removeTrack(t.id), { icon: 'x' }),
   ];
-  h.append(el('div', { className: 'row' }, grip, nameInput(t, cur), ...buttons), ...sliderRows(t));
+  // volume and pan rows. Double click: 0 dB / center; the slider keeps focus after the click and render() skips focused
+  // sliders, so the thumb is moved here
+  const vol = el('input', { type: 'range', min: MIN_DB, max: 6, step: 0.5, value: gainToDb(t.gain), className: 'vol',
+    title: '더블클릭: 0 dB' });
+  vol.setAttribute('aria-label', '볼륨');
+  vol.oninput = () => C.mixer(t.id, { gain: dbToGain(+vol.value) });
+  vol.ondblclick = () => { vol.value = 0; C.mixer(t.id, { gain: 1 }); };
+  const pan = el('input', { type: 'range', min: -1, max: 1, step: 0.01, value: t.pan, className: 'pan',
+    title: '더블클릭: 가운데' });
+  pan.setAttribute('aria-label', '팬');
+  pan.oninput = () => C.mixer(t.id, { pan: +pan.value });
+  pan.ondblclick = () => { pan.value = 0; C.mixer(t.id, { pan: 0 }); };
+  h.append(el('div', { className: 'row' }, grip, name, ...buttons),
+    el('div', { className: 'row' }, el('label', { textContent: '볼륨' }), vol,
+      el('span', { className: 'val vol-v', textContent: dbText(t.gain) })),
+    el('div', { className: 'row' }, el('label', { textContent: '팬' }), pan,
+      el('span', { className: 'val pan-v', textContent: panText(t.pan) })));
   const pick = () => { if (state.sel.activeTrackId !== t.id) { state.sel.activeTrackId = t.id; changed(); } };
   h.addEventListener('mousedown', (e) => { if (!e.target.closest('input, button')) pick(); });
   h.addEventListener('focusin', pick);

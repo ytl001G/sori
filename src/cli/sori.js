@@ -101,9 +101,6 @@ function help() {
 const out = (res) => { process.stdout.write(JSON.stringify(res) + '\n'); process.exitCode = res && res.ok ? 0 : 1; };
 const errOf = (e) => ({ ok: false, error: e.code || 'FAILED', message: e.message, ...(e.usage && { usage: e.usage }) });
 
-// live script line NAME / star N; script line set and script star --line --take are file commands
-const scriptGo = (rest) => (rest[0] === 'line' && rest[1] !== 'set')
-  || (rest[0] === 'star' && !rest.slice(1).some((x) => String(x).startsWith('--')));
 // each live subcommand's arguments -> the pipe request
 const LIVE_REQ = {
   state: (rest) => { if (rest.length) throw A.bad('live state takes no arguments'); return { op: 'state' }; },
@@ -121,7 +118,9 @@ const LIVE_REQ = {
       ...(o.path && { path: o.path.map((p) => path.resolve(p)) }), ...(o.yes && { yes: true }) };
   },
   script(rest, argv) {
-    if (scriptGo(rest)) {
+    // live script line NAME / star N; script line set and script star --line --take are file commands
+    if ((rest[0] === 'line' && rest[1] !== 'set')
+      || (rest[0] === 'star' && !rest.slice(1).some((x) => String(x).startsWith('--')))) {
       if (rest.length !== 2) throw A.bad('live script line NAME | live script star N');
       return { op: 'script', what: rest[0], ref: rest[1] };
     }
