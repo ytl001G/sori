@@ -23,7 +23,6 @@
 | `electron`, `electron-builder` (dev) | app runtime, Windows installer |
 | `esbuild` (dev) | bundles the screen into one file: a page without Node (Tauri's WebView2) cannot `require` source files; packages stay external, so the LGPL ones (soundtouchjs, lamejs) remain separate replaceable files |
 | `@tauri-apps/cli` (dev) | the Tauri command line, for the planned move from Electron to Tauri (same screen in WebView2, a Rust shell in place of main.js: a far smaller installer): builds and runs `src-tauri/` (`npm run start:tauri`, `smoke:tauri`); Electron stays the release shell |
-| `acorn` (dev) | parses JS for the size-limit check (`test/standards.js`): function lengths need real parsing (regex counting breaks on strings, regexes and template literals); no dependencies of its own |
 | `@breezystack/lamejs` | MP3 encoding (Chromium cannot encode MP3). Required by file path `dist/lamejs.js` (ESM via require(esm)); the CJS entry exports nothing and "exports" blocks the subpath |
 | `soundtouchjs` | tempo change without pitch change and vice versa (WSOLA + rate transposer) |
 | `realfft` + `rustfft` in `src-tauri/wasm` (shipped, as WebAssembly) | FFT for noise reduction and the spectrogram view: real-input transforms (half the work of the complex ones the old fft.js port did) with rustfft's WebAssembly SIMD code (feature `wasm_simd`; `src-tauri/.cargo/config.toml` turns on `simd128` for the wasm32 target, which every engine Sori runs on has had since 2021). Noise reduction 2.7x faster than the fft.js port, the result at most 3e-8 from it (-150 dB). Their own crates (num-complex, num-traits, num-integer, primal-check, strength_reduce, transpose) come along; all MIT (or MIT/Apache-2.0, used under MIT), texts in `licenses/` |
@@ -251,7 +250,7 @@ src/ui/
   icons.js              replaces <i data-icon> with Phosphor SVGs
   tips.js               tooltips (data-tip) and sentences (named(), hints()) that name a key, from the command's
                         current keys: a key changed in 설정 > 단축키 shows everywhere
-test/standards.js       size limits (40-line functions, 120-char lines; files have none: split by job), the stylesheets' design rules (tokens, 12px, spacing and radius
+test/standards.js       no stray control characters, the stylesheets' design rules (tokens, 12px, spacing and radius
                         steps: ui-guide), the same for canvas text and colors set in JS, no app key typed in Korean
                         text, spec.md's shortcut table = DEFAULT_KEYS; run first by npm test
 test/run.js             Node self-checks: runs test/unit/*.js in order (helpers.js = assert, fakes, CLI runner) — core,

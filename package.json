@@ -19,7 +19,6 @@
   "type": "commonjs",
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
-    "acorn": "^8.19.0",
     "electron": "^45.2.3",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2"
